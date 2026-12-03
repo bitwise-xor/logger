@@ -14,7 +14,7 @@ from typing import Any, Callable, NamedTuple, Optional
 
 from psycopg.types.json import Jsonb
 
-from . import commands, cycle, held, labs, lookup, privateline, record, tape, todos
+from . import commands, cycle, held, labs, lookup, privateline, record, tape, todos, waterline
 from .ai import parser
 from .ai.provider import LIVE, AnthropicProvider, Provider, ProviderError, kind as error_kind
 from .db import connect
@@ -148,6 +148,8 @@ def log(text: str, idempotency_key: Optional[str] = None, pred: Optional[dict] =
             return resp
         if pred is None:  # body measurements typed as pairs ("waist 123.5 hips 128") need no AI (03.11.2026)
             pred = tape.read(cur, text)
+        if pred is None:  # nor does a line that is only water ("a glass of water", "water 300 ml"; core item 42)
+            pred = waterline.read(cur, text, channel)
         hid = held.find(cur, idempotency_key) if pred is None else None  # sent again while it waits: read the kept one
         if hid is None:
             same = None
