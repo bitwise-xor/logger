@@ -39,5 +39,5 @@ Until 23.11.2026 this repo, its folder and its containers were called `logger-v2
   and the `github-logger` alias in `gaurav`'s `~/.ssh/config`), and leave no root-owned files in `.git`. Their checks call the
   addresses the running containers have (on the VPS the `.com` names from `compose.override.yaml`, which is not in git) by their
   own DNS, with real certificates. The old web app (`app.`, `/web/`) has no address on the VPS, so its checks print "skipped".
-  Not set up yet (03.12.2026): the deploy key. Until it is, `main` comes from the dev copy as a git bundle and is deployed with
-  `ALLOW_UNPUSHED=1`.
+  The deploy key was added on 03.12.2026 (GitHub: Settings, Deploy keys, "netcup VPS (read-only)", no write access), so a pushed
+  `main` deploys without `ALLOW_UNPUSHED=1`.
