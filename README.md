@@ -38,6 +38,7 @@ Until 23.11.2026 this repo, its folder and its containers were called `logger-v2
   (Docker needs root). The scripts fetch from GitHub as the checkout's owner, with a read-only deploy key (`~/.ssh/github-logger`
   and the `github-logger` alias in `gaurav`'s `~/.ssh/config`), and leave no root-owned files in `.git`. Their checks call the
   addresses the running containers have (on the VPS the `.com` names from `compose.override.yaml`, which is not in git) by their
-  own DNS, with real certificates. The old web app (`app.`, `/web/`) has no address on the VPS, so its checks print "skipped".
+  own DNS, with real certificates. The old web app (`/web/`) is at `app.19hospitalroad.com` on the VPS since 03.12.2026 (Caddy,
+  tailnet only, like `logger.`; `APP_HOST` and `APP_URL` in `compose.override.yaml`); where it has no address its checks print "skipped".
   The deploy key was added on 03.12.2026 (GitHub: Settings, Deploy keys, "netcup VPS (read-only)", no write access), so a pushed
   `main` deploys without `ALLOW_UNPUSHED=1`.
