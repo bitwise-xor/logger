@@ -1,8 +1,6 @@
 """Open questions, from any channel, each with the form that fits it: food choices as buttons, an amount field,
 a found food with its values, a read-back with Yes / No. Answers go through logbook.answer, like the chat's `answer`."""
-from datetime import timedelta
-
-from . import rules
+from . import dayrule, rules
 from .db import connect
 from .logbook import ANSWER_TOOLS
 from .webentry import esc, hidden, readable
@@ -52,16 +50,16 @@ def _free(label: str = "Answer", placeholder: str = "Your answer") -> str:
             f'<button class="ghost" type="submit">{esc(label)}</button>{_skip()}</div>')
 
 
-def _logday():
+def _same_day(at) -> bool:
     with connect() as c:
-        return c.execute("SELECT log_day(now()) AS d").fetchone()["d"]
+        return dayrule.of(c, at) == dayrule.today(c)
 
 
 def card(q: dict, csrf: str, back: str = "/web/") -> str:
     p, tool = q["payload"], q["tool"]
     at = q["created_at"].astimezone(rules.BERLIN)
     # questions stay open for days: an earlier one says its day too (04.11.2026)
-    same = q["same_day"] if "same_day" in q else (at.replace(tzinfo=None) - timedelta(hours=5)).date() == _logday()  # the logging day
+    same = q["same_day"] if "same_day" in q else _same_day(at)  # the logging day
     asked = at.strftime("%H:%M") if same else at.strftime("%a %d.%m. %H:%M")
     until = q["expires_at"].astimezone(rules.BERLIN).strftime("%d.%m.")
     msg = f' · your message: "{esc(q["message"])}"' if q["message"] else ""

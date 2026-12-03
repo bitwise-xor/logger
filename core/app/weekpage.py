@@ -4,7 +4,7 @@ Food against the targets, how far from the targets, weight, blood pressure, fast
 count most, and the daily charts of calories, protein and fat."""
 from datetime import date, timedelta
 
-from . import coachpage, habitaim, trendspage
+from . import coachpage, dayrule, habitaim, trendspage
 from .body import labels as body_labels, sessions as body_sessions, signed
 from .db import connect
 from .foodpage import _pct_class
@@ -46,8 +46,7 @@ def period(raw) -> str:
 
 
 def today_of(cur) -> date:
-    cur.execute("SELECT log_day(now()) AS d")
-    return cur.fetchone()["d"]
+    return dayrule.today(cur)
 
 
 def period_of(a: date, b: date) -> str:

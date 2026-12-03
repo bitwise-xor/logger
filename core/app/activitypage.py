@@ -7,7 +7,7 @@ iPhone and watch steps are not added up); the averages use every source."""
 import json
 from datetime import date, datetime, time, timedelta
 
-from . import gym, rules, watch
+from . import dayrule, gym, rules, watch
 from .config import PUBLIC_URL
 from .db import connect
 from .gympage import _tabs
@@ -127,7 +127,7 @@ def load(asked=None) -> dict | None:
         cur.execute("SELECT EXISTS (SELECT 1 FROM watch_metrics) OR EXISTS (SELECT 1 FROM watch_workouts) AS any")
         if not cur.fetchone()["any"]:
             return None
-        today = datetime.now(rules.BERLIN).date()
+        today = dayrule.calendar()  # the watch's data comes per calendar date
         day = min(asked, today) if asked else today
         first = day - timedelta(days=6)
         days = _days(cur, first, day)

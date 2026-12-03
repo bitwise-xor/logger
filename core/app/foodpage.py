@@ -18,7 +18,7 @@ FILTERS = (("all", "All"), ("drinks", "Drinks"), ("new", "Added in the last 14 d
 # The catalogue's orders (fixed SQL texts, picked by key): key, label, ORDER BY
 SORTS = (("eaten", "Most eaten", "count(e.id) DESC, lower(f.name)"),
          ("recent", "Most eaten in the last 30 days",
-          "count(e.id) FILTER (WHERE e.day > (now() AT TIME ZONE 'Europe/Berlin')::date - 30) DESC, count(e.id) DESC, lower(f.name)"),
+          "count(e.id) FILTER (WHERE e.day > log_day(now()) - 30) DESC, count(e.id) DESC, lower(f.name)"),
          ("last", "Eaten most recently", "max(e.day) DESC NULLS LAST, lower(f.name)"),
          ("added", "Newest added", "f.created_at DESC, f.id DESC"),
          ("kcal", "Most calories", "f.kcal DESC, lower(f.name)"),

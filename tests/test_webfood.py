@@ -12,7 +12,8 @@ from app.when import BERLIN
 
 
 def eat_on(d, hm, fid, amount, kcal=100):
-    ts = datetime.combine(d, datetime.strptime(hm, "%H:%M").time(), BERLIN)
+    """A food on day d at hm: "HH:MM" on d's date, or a datetime."""
+    ts = hm if isinstance(hm, datetime) else datetime.combine(d, datetime.strptime(hm, "%H:%M").time(), BERLIN)
     return owner_sql("""INSERT INTO food_entries (raw_id, food_id, amount, eaten_at, time_known, day, day_rule, extractor_version,
                         kcal, protein, fat, carbs, source) VALUES (%s, %s, %s, %s, true, %s, 'wake', 'test', %s, 10, 2, 5, 'label')
                         RETURNING id""", raw(), fid, amount, ts, d, kcal)[0]["id"]

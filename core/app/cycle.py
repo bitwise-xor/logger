@@ -9,7 +9,8 @@
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-from .when import BERLIN, _day_of
+from . import dayrule
+from .when import BERLIN
 
 DAY_H = 18  # food_day()'s window: entries up to 18 hours after a wake-up belong to its day
 NEW_DAY_H = 12  # a wake-up less than 12 hours after the last one asks: new day, or a nap / night waking?
@@ -21,8 +22,7 @@ WATCH_SLACK_H = 2  # ... unless a wake-up or nap was logged from 2 hours before 
 
 
 def today(cur) -> date:
-    cur.execute("SELECT log_day(now()) AS d")
-    return cur.fetchone()["d"]
+    return dayrule.today(cur)
 
 
 def hours(span: timedelta) -> str:
@@ -34,7 +34,7 @@ def entry_day(cur, name: str, ts: datetime, date_only: bool, wakes=(), except_id
     """The day of a health entry. wakes: [(time, day)] of wake-ups in the same message, not saved yet. except_id: the event itself,
     when its time or type is changed (a wake-up that becomes a nap must not start its own day)."""
     if date_only:
-        return _day_of(ts, name)
+        return dayrule.fallback(ts, name)
     if name == "wake":
         cur.execute("SELECT wake_day(%s, %s) AS d", (ts, except_id))
         return cur.fetchone()["d"]
@@ -44,7 +44,7 @@ def entry_day(cur, name: str, ts: datetime, date_only: bool, wakes=(), except_id
     r = cur.fetchone()
     found = [(r["event_at"], r["day"])] if r else []
     found += [w for w in wakes if w[0] <= ts < w[0] + timedelta(hours=DAY_H)]
-    return max(found)[1] if found else _day_of(ts, name)
+    return max(found)[1] if found else dayrule.fallback(ts, name)
 
 
 def _last_bed(cur, ts: datetime, beds=()) -> Optional[datetime]:

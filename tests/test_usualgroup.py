@@ -1,7 +1,9 @@
 """A usual meal logged at once is one line in Today's food table (08.11.2026): "usual breakfast · 3 items" with the sums, opening
 (CSS only) to its items, each still changeable; foods logged on their own stay single rows."""
 import re
+from datetime import datetime, timedelta
 
+from app.when import BERLIN
 from conftest import owner_sql
 from test_log import fake  # noqa: F401 - fixture reused
 from test_web import act, web  # noqa: F401
@@ -13,7 +15,8 @@ from test_webtoday import day, no_targets  # noqa: F401 - no_targets: clean targ
 def test_a_usual_meal_is_one_line_that_opens_to_its_items(web, fake, breakfast):
     mid, _, _ = breakfast
     act(web, "/web/usual", meal=str(mid), key="g1", quick="1")
-    eat_on(day(), "06:00", oats(), 30)  # a food on its own, earlier: stays a single row
+    # a food on its own, a minute earlier (06:00 lay ahead before 06:00): stays a single row
+    eat_on(day(), datetime.now(BERLIN) - timedelta(minutes=1), oats(), 30)
     page = web[0].get("/web/").text
     ug = re.search(r'<tbody class="ug[^"]*">.*?</tbody>', page, re.S)[0]
     assert '<details class="ugt"><summary title="Show the 3 items">usual breakfast <span class="small">· 3 items</span></summary>' in ug

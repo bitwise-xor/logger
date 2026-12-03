@@ -4,7 +4,7 @@ Private entries are listed with their words (decided by the user). Imports (shee
 import re
 from datetime import date, timedelta
 
-from . import gym, rules
+from . import dayrule, gym, rules
 from .body import cm as body_cm
 from .db import connect
 from .todaypage import _plain
@@ -106,7 +106,7 @@ def messages(d: dict) -> list:
     out = []
     for m in d["msgs"]:
         at = m["received_at"].astimezone(rules.BERLIN)
-        logday = m.get("logday") or (at.replace(tzinfo=None) - timedelta(hours=5)).date()  # log_day(): from the wake-up (05.11.2026)
+        logday = m.get("logday") or dayrule.early(at)  # log_day() of each message (load); the 05:00 rule only without it
         if m["kind"] == "private":
             chan, items = "Private", [("Private", m.get("label") or "private entry")]
         else:
