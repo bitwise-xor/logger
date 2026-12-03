@@ -28,8 +28,12 @@ Until 23.11.2026 this repo, its folder and its containers were called `logger-v2
   127.0.0.1:55433, a git worktree its own container and port (`tests/test-db.sh where` shows them). Run `tests/test-db.sh down`
   in a worktree before removing it; `tests/test-db.sh prune` removes those of deleted worktrees. GitHub runs the same tests on
   every push that changes what they cover (`.github/workflows/`), and Dependabot opens one grouped update pull request a month.
-- Deploy: this folder is cloned to `/opt/stacks/logger` on the homelab VM. `tools/deploy.sh <N> <what>` (core) and
+- Deploy: this folder is cloned to `/opt/stacks/logger` on the VPS (the homelab VM until the move, 12.2026; the live addresses are
+  `logger.19hospitalroad.com` and `logger-mcp.19hospitalroad.com`). `tools/deploy.sh <N> <what>` (core) and
   `tools/deploy-front.sh <N>` (front) only in the main checkout, on a clean `main` that is pushed to GitHub (`ALLOW_UNPUSHED=1`
   skips that), one at a time, with a deploy number not used before (core and front share the numbers; a used one is refused and the
   highest is shown). The core's deploy stops when the dump before it fails or is tiny; a container that is not healthy ends with the
   rollback commands and exit 1. The newest 20 dumps in `private-dumps/` stay.
+  On the VPS two things are not set up yet (03.12.2026, deploys 144 and 145): its checkout cannot reach GitHub (no key for
+  `github-logger`), so `main` comes from the dev copy as a git bundle and is deployed with `ALLOW_UNPUSHED=1`; and the scripts'
+  checks "from outside" and "through Caddy" still call the VM's `.fyi` names on 127.0.0.1 and print 000 there.
