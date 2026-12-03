@@ -53,7 +53,8 @@
   </span>
 {/snippet}
 
-<!-- A meal's note field (21.11.2026): one line, Save, Remove (when there is a note), Cancel; meal 0 is the day's note. -->
+<!-- A meal's note field (21.11.2026): one line, Save, Remove (when there is a note; asked first in the answer bar since web 82, as
+     it has no Undo), Cancel; meal 0 is the day's note. -->
 {#snippet noteForm(meal: number, current: string | null)}
   <form
     method="POST"
@@ -83,7 +84,7 @@
           type="button"
           class="{btn} border border-line bg-panel text-text"
           disabled={!!food.busy[`mealnote:${meal}`]}
-          onclick={() => food.tap('food_mealnote', `mealnote:${meal}`, { day: day.day, meal: String(meal), note: '' })}
+          onclick={() => food.ask(meal ? 'Remove the note on this meal?' : 'Remove the note on this day?', 'Yes, remove', 'food_mealnote', { day: day.day, meal: String(meal), note: '' })}
           data-note-remove>Remove</button
         >
       {/if}

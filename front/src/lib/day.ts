@@ -440,6 +440,25 @@ export function healthLines(d: Day): HealthLine[] {
   });
 }
 
+/** What Woke up's or Bed's time field opens with, and where an empty one's time came from. */
+export interface ClockStart {
+  time: string;
+  from: 'watch' | 'now' | null;
+}
+
+/**
+ * Woke up and Bed open filled in (web 77, 03.12.2026). A time logged shows, since the field corrects it. An empty Woke up starts at
+ * the watch's wake-up when the door has one that was not typed yet (`header.watch_wake_at`, said as "from the watch"), else at the
+ * time now. An empty Bed starts empty and has a "Now" button: it is often typed the morning after, and for the next sleep
+ * (`header.next_sleep`) it stays empty until the new wake-up is logged, so the time now would often be wrong there.
+ */
+export function clockStart(d: Day, h: HealthItem, now: Date): ClockStart {
+  if (h.ref) return { time: hm(h.at), from: null };
+  if (h.row !== 'wake') return { time: '', from: null };
+  const watch = hm(d.header.watch_wake_at);
+  return watch ? { time: watch, from: 'watch' } : { time: hm(now.toISOString()), from: 'now' };
+}
+
 // ---- what needs you -----------------------------------------------------------------------------------------------------------
 
 /**

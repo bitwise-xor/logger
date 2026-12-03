@@ -46,6 +46,8 @@ export class GymPage extends Answers {
   err = $state<string | null>(null);
 
   #loaded: Workout | null = null;
+  /** Rows whose own Log is on its way: their answer leaves them open (web 85). */
+  #logging = new Set<number>();
 
   constructor(workout: Workout | null, undo: Undo | null) {
     super('/gym');
@@ -95,7 +97,11 @@ export class GymPage extends Answers {
     this.draft[f.name] = stepped(this.draft[f.name], f, dir);
   }
 
-  /** "Log" or "Add another row": the numbers typed, checked first in the door's words (a refusal says why in the answer bar). */
+  /**
+   * "Log" or "Add another row": the numbers typed, checked first in the door's words (a refusal says why in the answer bar). The row
+   * stays open with what was typed (web 85, 03.12.2026), so the next set with other numbers needs no new opening; the circle's tick
+   * closes it.
+   */
   async log(r: GymRow) {
     const w = this.workout;
     if (!w) return;
@@ -105,7 +111,12 @@ export class GymPage extends Answers {
       this.show({ tone: 'warning', head: 'Nothing saved.', lines: [stop], undo: null, confirm: null });
       return;
     }
-    await this.tap('gym_tick', `log:${r.exercise_id}`, draftFields(r, fields, this.draft));
+    this.#logging.add(r.exercise_id);
+    try {
+      await this.tap('gym_tick', `log:${r.exercise_id}`, draftFields(r, fields, this.draft));
+    } finally {
+      this.#logging.delete(r.exercise_id);
+    }
   }
 
   /** The × of one logged row. */
@@ -152,7 +163,8 @@ export class GymPage extends Answers {
   }
 
   /**
-   * The fresh Workout onto the screen. A tick that went through: its row gets a blue edge and closes. A pick: the opened row closes
+   * The fresh Workout onto the screen. A tick that went through: its row gets a blue edge, and closes when it was the circle's (a
+   * row's own Log keeps it open, web 85). A pick: the opened row closes
    * (the list is another day's). A new exercise: the form closes and empties, and the new row gets a blue edge.
    */
   protected take(a: SaveAnswer, action: string, fields: FieldValues) {
@@ -170,7 +182,7 @@ export class GymPage extends Answers {
     const all = (w: Workout | null) => (w ? [...w.exercises, ...w.other] : []);
     if (action === 'gym_tick') {
       this.changed = Number(fields.exercise_id);
-      if (this.open === this.changed) this.open = null;
+      if (this.open === this.changed && !this.#logging.has(this.changed)) this.open = null;
     } else if (action === 'gym_pick') {
       this.changed = null;
       this.open = null;

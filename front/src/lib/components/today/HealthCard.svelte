@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { healthLines, type Day, type HealthItem } from '#lib/day.js';
+  import { clockStart, healthLines, type ClockStart, type Day, type HealthItem } from '#lib/day.js';
   import { hm, plain } from '#lib/format.js';
   import { getToday } from '#lib/today.svelte.js';
   import type { FieldValues } from '#lib/saver.js';
@@ -11,6 +11,26 @@
   const items = $derived(new Map(day.health.map((h) => [h.row, h])));
   /** The row being typed in (one at a time). */
   let open = $state<HealthItem['row'] | null>(null);
+  /** Woke up's or Bed's time as the row opened (web 77): the logged time, the watch's wake-up or the time now; Bed's "Now" sets it. */
+  let start = $state<ClockStart>({ time: '', from: null });
+  let timeEl = $state<HTMLInputElement | null>(null);
+
+  function toggle(h: HealthItem) {
+    if (open === h.row) {
+      open = null;
+      return;
+    }
+    start = clockStart(day, h, new Date());
+    open = h.row;
+  }
+
+  function now() {
+    start = { time: hm(new Date().toISOString()), from: 'now' };
+    if (timeEl) {
+      timeEl.value = start.time;
+      timeEl.focus();
+    }
+  }
 
   const clock = (h: HealthItem) => h.row === 'bed' || h.row === 'wake';
   const pair = (h: HealthItem) => h.row === 'bp_morning' || h.row === 'bp_evening';
@@ -47,7 +67,7 @@
         data-health={l.row}
         aria-expanded={open === l.row}
         disabled={day.past}
-        onclick={() => (open = open === l.row ? null : l.row)}
+        onclick={() => toggle(h)}
       >
         <span class="flex min-w-0 flex-1 flex-col">
           <span>{l.label}</span>
@@ -62,7 +82,12 @@
           {#if h.ref}<input type="hidden" name="ref" value={h.ref} />{/if}
           {#if clock(h)}
             <!-- svelte-ignore a11y_autofocus -->
-            <input name="time" type="time" required autofocus aria-label="{h.label}, time" value={h.ref ? hm(h.at) : ''} class="{field} max-w-36" />
+            <input name="time" type="time" required autofocus aria-label="{h.label}, time" value={start.time} bind:this={timeEl} class="{field} max-w-36" data-clock />
+            {#if h.row === 'bed' && !h.ref}
+              <button type="button" class="{btn} border border-line bg-panel text-text" onclick={now} data-clock-now>Now</button>
+            {:else if start.from === 'watch'}
+              <span class="text-[13px] text-muted" data-clock-from>from the watch</span>
+            {/if}
           {:else if pair(h)}
             <!-- svelte-ignore a11y_autofocus -->
             <input name="v1" inputmode="numeric" required autofocus aria-label="{h.label}, upper" placeholder="upper" value={h.ref && h.v1 !== null ? plain(h.v1) : ''} class="{field} max-w-24" />
