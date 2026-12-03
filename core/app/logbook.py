@@ -14,9 +14,9 @@ from typing import Any, Callable, NamedTuple, Optional
 
 from psycopg.types.json import Jsonb
 
-from . import commands, cycle, held, labs, lookup, privateline, record, tape, todos, waterline
+from . import commands, cycle, faults, held, labs, lookup, privateline, record, tape, todos, waterline
 from .ai import parser
-from .ai.provider import LIVE, AnthropicProvider, Provider, ProviderError, kind as error_kind
+from .ai.provider import LIVE, AnthropicProvider, Provider, ProviderError, kind as error_kind, live
 from .db import connect
 from .v1_food import _food_cat, _types
 from .v1_log import Reject
@@ -117,6 +117,7 @@ def _public(out: dict) -> dict:
     return out
 
 
+@live()  # someone waits for the reply (core item 51); a typed line's read sets it again in read_held
 def log(text: str, idempotency_key: Optional[str] = None, pred: Optional[dict] = None, channel: str = CHANNEL,
         button: bool = False) -> dict[str, Any]:
     """pred: a ready parser answer (the web app's quick buttons, or tape.read for a line of body measurements); the AI then
@@ -270,7 +271,10 @@ def _read_claimed(row: dict, background: bool, started: float) -> dict[str, Any]
         return resp
     except Exception as e:  # noqa: BLE001 - whatever failed, the words stay kept for the next try
         kind = error_kind(e)  # an AI error says which (APITimeoutError, OverloadedError, ...), not just ProviderError
-        _LOG.warning("message %s not read yet: %s", hid, kind)  # the kind only, never the words
+        if isinstance(e, ProviderError):  # expected now and then: the kind is enough
+            _LOG.warning("message %s not read yet: %s", hid, kind)  # the kind only, never the words
+        else:  # anything else may be a fault in the code: where it happened too, never the words (core item 58)
+            _LOG.error("message %s not read yet: %s", hid, faults.where(e))
         try:
             with connect() as conn, conn.cursor() as cur:
                 held.failed(cur, hid, kind, tries)
@@ -401,6 +405,7 @@ def add_food(name: str, values: dict, question_id: Optional[str] = None, aliases
         return resp
 
 
+@live()
 def food_lookup(barcode: Optional[str] = None, name: Optional[str] = None, question_id: Optional[str] = None) -> dict[str, Any]:
     """A food looked up by barcode (Open Food Facts) or name (USDA and Open Food Facts); shown for the user's yes."""
     now = clock()
@@ -440,6 +445,7 @@ def food_lookup(barcode: Optional[str] = None, name: Optional[str] = None, quest
         return resp
 
 
+@live(long=True)  # one try of the full minute: a report's answer is long
 def lab_report(text: str, corrections: Optional[str] = None, source: str = "image") -> dict[str, Any]:
     """A report's text, structured and read back (labs.py); saved only after the user's yes."""
     now = clock()
@@ -617,6 +623,7 @@ YES_HANDLERS: dict[str, Callable[[Answer], dict]] = {
     "log_repeat": _log_repeat, "add_food_confirm": _add_food_confirm, "log_confirm": _log_confirm}
 
 
+@live()
 def answer(question_id: str, reply: str, channel: str = CHANNEL) -> dict[str, Any]:
     """The owner's reply to one open question (Today, the chat's answer tool, the door). In this order: a question that is
     not one answer takes is refused; an early free answer (a food or amount question) checks the question itself; else an

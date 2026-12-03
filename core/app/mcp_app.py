@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import logbook
+from . import faults, logbook
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions
 
 from . import api, auth, hubtools, reads, watch, web
@@ -58,8 +58,8 @@ def _logged(fn):
         _not_for_hub(fn.__name__)
         try:
             return _for_hub(fn.__name__, fn(*args, **kwargs))
-        except Exception as e:  # noqa: BLE001 - logged, then raised as before
-            _LOG.error("tool %s failed: %s", fn.__name__, type(e).__name__)
+        except Exception as e:  # noqa: BLE001 - logged (where, never the error's text: core item 58), then raised as before
+            _LOG.error("tool %s failed: %s", fn.__name__, faults.where(e))
             raise
     return inner
 

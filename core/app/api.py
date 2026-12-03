@@ -23,6 +23,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from . import auth, body as tape, coach, coachpage, export, foodpage, gym, gympage, habitspage, healthpage, home as homelib, hubtools, insightspage, labelread, labspage, logbook, mealnotes, nudges, privateline, reads, settingspage, trendspage, uiprefs, usagepage, web, webactions, webentry, webfood, webhabits, webheld, weblabs, webpush, websettings, webundo, weekpage
+from . import faults
 from .ai.provider import ProviderError
 from .config import FRONT_TOKEN
 from .db import connect
@@ -151,8 +152,8 @@ def route(path: str, method: str, signed_in: bool = True, photos: bool = False, 
                 out = await run_in_threadpool(lambda: fn(request, body, session))
             except Refused as e:
                 return error(e.status, e.code, e.message)
-            except Exception as e:  # noqa: BLE001 - the kind only
-                log.error("the door's %s %s failed: %s", method, path, type(e).__name__)
+            except Exception as e:  # noqa: BLE001 - the kind and where, never the error's text (core item 58)
+                log.error("the door's %s %s failed: %s", method, path, faults.where(e))
                 return error(500, "server_error", "Something went wrong. Nothing was lost; try again in a moment.")
             if isinstance(out, Download):
                 if download:
@@ -376,9 +377,9 @@ def _work(fn) -> dict:
     except ProviderError as e:
         log.warning("the AI service did not answer (%s)", type(e).__name__)
         return {"outcome": "rejected", "reason": "The AI service did not answer. Nothing was saved; try again in a moment."}
-    except Exception as e:  # noqa: BLE001 - the kind only, never what was sent
-        log.error("a door save failed: %s", type(e).__name__)
-        return {"outcome": "rejected", "reason": "Something went wrong (the database or a service did not answer). Nothing was saved; try again in a moment."}
+    except Exception as e:  # noqa: BLE001 - the kind and where, never what was sent (core item 58)
+        log.error("a door save failed: %s", faults.where(e))
+        return {"outcome": "rejected", "reason": faults.reason(e)}
 
 
 def _key(body: dict):

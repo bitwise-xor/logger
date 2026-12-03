@@ -158,7 +158,9 @@ def test_a_failed_tool_leaves_one_line_without_the_users_words(monkeypatch, capl
     monkeypatch.setattr(logbook, "log", boom)
     with caplog.at_level(logging.ERROR, logger="logger.tools"), pytest.raises(RuntimeError):
         mcp_app.log("secret words 82.4 kg")
-    assert [r.getMessage() for r in caplog.records] == ["tool log failed: RuntimeError"]
+    msgs = [r.getMessage() for r in caplog.records]  # since core item 58 with where it happened, still never the words
+    assert len(msgs) == 1 and msgs[0].startswith("tool log failed: RuntimeError at ") and msgs[0].endswith(" boom")
+    assert "secret" not in msgs[0] and "82.4" not in msgs[0]
 
 
 def test_the_daily_clean_up_removes_only_old_short_lived_rows():
