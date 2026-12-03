@@ -43,6 +43,9 @@ def stubs(monkeypatch, fake):  # noqa: F811 - the fake stops a real AI call
     monkeypatch.setattr(record, "settle", lambda cur, cat, types, pred, now: pred)
     monkeypatch.setattr(record, "save", lambda cur, r, text, channel, now, confirmed=False:
                         named("record.save as nap" if r.get("as_nap") else "record.save"))
+    # a read-back's yes saves through _save since core item 44; here it stops at record.save, as before
+    monkeypatch.setattr(logbook, "_save", lambda cur, text, now, r, usages, escalated, channel, prev, confirmed=False, audit=True:
+                        record.save(cur, r, text, channel, now, confirmed=confirmed))
 
 
 def ask(tool, payload, state="open"):

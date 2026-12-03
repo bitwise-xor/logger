@@ -330,12 +330,15 @@ def _private(cur, text: str, now: datetime, channel: str, tries: int = 0) -> dic
 
 
 def _save(cur, text: str, now: datetime, r: record.Reading, usages: list, escalated: bool, channel: str, prev: list,
-          tries: int = 0, started: Optional[float] = None) -> dict:
+          tries: int = 0, started: Optional[float] = None, confirmed: bool = False, audit: bool = True) -> dict:
     """Save one read message with everything that follows from it (to-dos, look-ups, changes) and its audit row.
     started: when the work on it began (time.monotonic), so the audit row shows how long the message took ("secs").
+    confirmed: the owner's yes to its read-back (core item 44: the yes takes this same path, so the message's to-dos, the
+    look-up offer and a change in the same message are not dropped). audit=False: the caller writes the audit row (an answer),
+    and the AI calls made here are handed back as out["usages"].
     To-dos that wait because Todoist was down are sent by the 5-minute job (held.run, core item 43), never here: a save
     does not wait for Todoist to answer about an earlier message."""
-    out = record.save(cur, r, text, channel, now)
+    out = record.save(cur, r, text, channel, now, confirmed=confirmed)
     if r.pred.get("todos") and out.get("raw_id"):  # to-dos and shopping go to Todoist (v1's rules, in todos.py)
         t = todos.apply(cur, provider(), r.pred["todos"], out["raw_id"], now, text)
         usages += t["usages"]
@@ -362,6 +365,9 @@ def _save(cur, text: str, now: datetime, r: record.Reading, usages: list, escala
         usages += used
         out["command"] = sub
         out["questions"] = out.get("questions", []) + sub.get("questions", [])
+    if not audit:
+        out["usages"] = usages
+        return out
     _audit(cur, "log", out["outcome"], {"raw_id": out.get("raw_id"), "private_id": out.get("private_id"),
                                         "questions": [q["pending_id"] for q in out.get("questions", [])], "escalated": escalated,
                                         "escalation": r.escalation, **({"tries": tries} if tries > 1 else {}),
@@ -528,11 +534,21 @@ def _command_past(a: Answer) -> dict:  # change the past entries too (yes) or on
 
 
 def _log_confirm_nap(a: Answer) -> dict:  # the wake-up was a nap or night waking
+    return _confirmed(a, nap=True)
+
+
+def _confirmed(a: Answer, nap: bool = False) -> dict:
+    """A yes (or "nap") to a typed message's read-back: saved at the message's own time, through _save as when no read-back
+    was needed (core item 44), so its to-dos reach Todoist, an unplaced food gets its look-up offer and a change in the same
+    message is made. The question is closed once anything was saved: a second yes must not save it twice."""
     d = a.payload
-    asked = datetime.fromisoformat(d["now"])
-    r = record.settle(a.cur, _food_cat(a.cur), _types(a.cur)[1], record.as_nap(a.cur, d["pred"]), asked)
-    out = record.save(a.cur, r, d["text"], a.channel, asked, confirmed=True)
-    if out["outcome"] in ("saved", "partly_saved"):
+    asked = datetime.fromisoformat(d["now"]).astimezone(BERLIN)  # the parser's times are Berlin's wall clock
+    pred = record.as_nap(a.cur, d["pred"]) if nap else d["pred"]
+    r = record.settle(a.cur, _food_cat(a.cur), _types(a.cur)[1], pred, asked)
+    prev, _ = _context(a.cur, asked)
+    out = _save(a.cur, d["text"], asked, r, [], False, a.channel, prev, confirmed=True, audit=False)
+    a.used = out.pop("usages", None) or []
+    if out.get("raw_id") or out["outcome"] in ("saved", "partly_saved"):
         a.cur.execute("UPDATE pending SET resolved_at = now(), resolution = 'confirmed' WHERE id = %s", (a.question_id,))
     return out
 
@@ -573,7 +589,9 @@ def _command_confirm(a: Answer) -> dict:
 
 
 def _log_repeat(a: Answer) -> dict:
-    out = _process(a.cur, a.payload["text"], a.now, None, a.channel)
+    # saved at the time of the message asked about, not of the yes (core item 44); a question kept before it had none: now
+    asked = datetime.fromisoformat(a.payload["now"]).astimezone(BERLIN) if a.payload.get("now") else a.now
+    out = _process(a.cur, a.payload["text"], asked, None, a.channel)
     a.cur.execute("UPDATE pending SET resolved_at = now(), resolution = 'confirmed' WHERE id = %s", (a.question_id,))
     return out
 
@@ -588,13 +606,7 @@ def _add_food_confirm(a: Answer) -> dict:
 
 
 def _log_confirm(a: Answer) -> dict:
-    d = a.payload
-    asked = datetime.fromisoformat(d["now"])
-    r = record.settle(a.cur, _food_cat(a.cur), _types(a.cur)[1], d["pred"], asked)
-    out = record.save(a.cur, r, d["text"], a.channel, asked, confirmed=True)
-    if out["outcome"] in ("saved", "partly_saved"):
-        a.cur.execute("UPDATE pending SET resolved_at = now(), resolution = 'confirmed' WHERE id = %s", (a.question_id,))
-    return out
+    return _confirmed(a)
 
 
 # A yes to a question no free answer took.
