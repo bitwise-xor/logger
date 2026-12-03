@@ -149,8 +149,8 @@ def read(cur, provider: Provider, text: str, now: datetime, previous=(), meals=(
         pred, u = parser.parse(provider, text, naive, previous, meals)
         usages.append(u)
     r = best(cur, [pred], now)
-    if not (escalate and r.questions) or any(h.get("tape") for h in pred.get("health", [])):  # a typed measurement line: no AI at all
-        return r, usages, False
+    if not (escalate and r.questions) or pred.get("quick") or any(h.get("tape") for h in pred.get("health", [])):
+        return r, usages, False  # a typed measurement line or a short certain line (quickline.py): no AI at all
     pred2, u2 = parser.parse(provider, text, naive, previous, meals, model=ESCALATION_MODEL)
     usages.append(u2)
     return best(cur, [pred, pred2], now, r), usages, True

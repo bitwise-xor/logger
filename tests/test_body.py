@@ -79,9 +79,17 @@ def test_an_unknown_word_is_asked_about_and_the_rest_saved(call, fake):
 
 
 def test_a_line_with_other_things_in_it_goes_to_the_ai(call, fake, monkeypatch):
-    monkeypatch.setitem(ANSWERS, "waist 92, weight 80", P(health=[H("waist", 92), H("weight", 80)]))
-    out = call("log", text="waist 92, weight 80", idempotency_key="b5")
-    assert out["outcome"] == "saved" and fake.calls == [("waist 92, weight 80", "claude-haiku-5-5")]
+    text = "waist 92, weight 80 yesterday"
+    monkeypatch.setitem(ANSWERS, text, P(health=[H("waist", 92), H("weight", 80)]))
+    out = call("log", text=text, idempotency_key="b5")
+    assert out["outcome"] == "saved" and fake.calls == [(text, "claude-haiku-5-5")]
+    assert vals() == [("waist", 92.0)]
+
+
+def test_a_weight_beside_a_measure_is_read_without_the_ai_too(call, fake):
+    """quickline.py (core item 41): a weight beside a body measure is certain too, so the line needs no AI either."""
+    out = call("log", text="waist 92, weight 80", idempotency_key="b5q")
+    assert out["outcome"] == "saved" and fake.calls == []
     assert vals() == [("waist", 92.0)]
 
 
