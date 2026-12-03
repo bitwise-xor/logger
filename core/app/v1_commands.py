@@ -571,7 +571,7 @@ def _find_lab(cur, key: str, what: str, lo: Optional[date], hi: Optional[date], 
             return "No medication courses stored."
         out = ["Medication courses (change with D<n>):"]
         for r in rows:
-            active = r["stop_date"] is None or r["stop_date"] > date.today()
+            active = r["stop_date"] is None or r["stop_date"] > datetime.now(BERLIN).date()  # Berlin's date, not the container's UTC
             s = f"{'active ' if active else 'stopped'} {_course_text(r)}"
             s += "".join(f" | {x}" for x in (r["drug_class"], f"for {r['indication']}" if r["indication"] else None) if x)
             s += " | " + (f"from {r['start_date'].strftime('%d.%m.%Y')}" if r["start_date"] else "start unknown")

@@ -3,12 +3,13 @@ returns fixed parser answers, so these tests need no API key and show that the p
 import copy
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 from starlette.testclient import TestClient
 
-from app import foodfacts, logbook, todos
+from app import foodfacts, held, logbook, todos
 from app.ai.provider import Usage
 from app.mcp_app import build_app
 from app.todoist import FakeTodoist
@@ -61,6 +62,8 @@ ANSWERS = {
     "started Atorvastatin 10 mg": P(intent="command", command_text="started Atorvastatin 10 mg"),
     "Atorvastatin now 20 mg": P(intent="command", command_text="Atorvastatin now 20 mg"),
     "todo: buy milk, cola, potatoes": P(todos=[D("Milk"), D("Cola"), D("Potatoes")]),
+    "weight 90, todo: buy potatoes": P(health=[H("weight", 90)], todos=[D("Potatoes")]),
+    "150 g skyr": P(food=[F("skyr", 150)]),
     "todo: buy chips": P(todos=[D("Chips")]),
     "todo: buy meat": P(todos=[D("meat")]),
     "todo: buy fruits": P(todos=[D("Fruits")]),
@@ -384,6 +387,38 @@ def test_the_same_message_twice_within_30_minutes_asks_first(call, fake):
     assert call("answer", question_id=again["questions"][0]["question_id"], reply="yes")["outcome"] == "rejected"  # closed
 
 
+def test_log_it_again_saves_at_the_time_of_the_message_not_of_the_yes(call, fake, skyr):
+    """Core item 44: the yes may come hours later (Today's Needs you); the food was eaten when the message said."""
+    call("log", text="150 g skyr")
+    again = call("log", text="150 g skyr")
+    qid = again["questions"][0]["question_id"]
+    asked = datetime.fromisoformat(owner_sql("SELECT payload FROM pending WHERE id = %s", qid)[0]["payload"]["now"])
+    owner_sql("UPDATE pending SET payload = jsonb_set(payload, '{now}', to_jsonb(%s::text)) WHERE id = %s",
+              (asked - timedelta(hours=3)).isoformat(), qid)
+    yes = call("answer", question_id=qid, reply="yes")
+    assert yes["outcome"] == "saved"
+    late = owner_sql("SELECT extract(epoch FROM now() - eaten_at) AS s FROM food_entries ORDER BY id DESC LIMIT 1")[0]["s"]
+    assert 3 * 3600 - 120 < late < 3 * 3600 + 120
+
+
+def test_a_yes_to_a_read_back_sends_the_messages_to_dos(call, fake, skyr, todo):
+    """Core item 44: the yes went to record.save alone, so the to-do of a read-back message never reached Todoist."""
+    call("log", text="150 g skyr, weight 82.4")
+    ask = call("log", text="weight 90, todo: buy potatoes")
+    assert ask["outcome"] == "needs_confirmation" and not [e for e in todo.log if e[0] == "add"]
+    [q] = ask["questions"]
+    assert owner_sql("SELECT tool FROM pending WHERE id = %s", q["question_id"])[0]["tool"] == "log_confirm"
+    yes = call("answer", question_id=q["question_id"], reply="yes")
+    assert yes["outcome"] == "saved" and "Created: Potatoes" in yes["message"]
+    assert [e[2] for e in todo.log if e[0] == "add"] == ["Potatoes"]
+    assert n("SELECT count(*) AS n FROM measurements WHERE value1 = 90") == 1
+    assert call("answer", question_id=q["question_id"], reply="yes")["outcome"] == "rejected"  # closed: never twice
+    assert [e[2] for e in todo.log if e[0] == "add"] == ["Potatoes"]
+    audit = owner_sql("SELECT tool, detail FROM audit_log WHERE tool IN ('log', 'answer') ORDER BY id")
+    assert [a["tool"] for a in audit] == ["log", "log", "answer", "answer"]  # the yes is the answer's row only
+    assert audit[2]["detail"].get("ai")  # the to-do's placing call is counted on it
+
+
 def test_a_new_food_that_looks_like_an_existing_one_asks_first(call, fake):
     old = owner_sql("""INSERT INTO foods (name, basis, kcal, protein, fat, carbs, source)
                        VALUES ('Salad greens, mixed, raw', 'g', 17, 1.5, 0.2, 2, 'database') RETURNING id""")[0]["id"]
@@ -521,14 +556,34 @@ def test_a_generic_word_and_a_task(call, fake, todo):
     assert any(t["content"] == "Renew passport" and t["section_id"] == "l1" for t in todo.tasks.values())
 
 
-def test_items_wait_while_todoist_is_down_and_go_with_the_next_message(call, fake, todo):
+def test_items_wait_while_todoist_is_down_and_the_5_minute_job_sends_them(call, fake, todo):
     todo.down = True
     body = call("log", text="todo: buy milk, cola, potatoes")
     assert "waits" in body["message"] and n("SELECT count(*) AS n FROM todo_actions WHERE op = 'waiting'") == 3
     todo.down = False
     body = call("log", text="idea: a weekly food chart")
-    assert "Sent to Todoist now" in body["message"] and "Created: Potatoes" in body["message"]
+    assert "Sent to Todoist now" not in body["message"]  # a save no longer sends them (core item 43)
+    assert n("SELECT count(*) AS n FROM todo_actions WHERE op = 'waiting' AND undone_at IS NULL") == 3
+    assert held.send_waiting_todos(datetime.now(timezone.utc)) == 3
     assert n("SELECT count(*) AS n FROM todo_actions WHERE op = 'waiting' AND undone_at IS NULL") == 0
+    assert [e[2] for e in todo.log if e[0] == "add"] == ["Potatoes"]
+
+
+def test_a_save_does_not_wait_for_todoist_while_a_to_do_waits(call, fake, todo):
+    """Core item 43: with a to-do waiting and Todoist not answering, a save (a typed line, a tick, the water) used to try
+    Todoist first, inside its own transaction (15 s, 1.5 s and 15 s again for the real client)."""
+    todo.down = True
+    call("log", text="todo: buy milk, cola, potatoes")
+    real_up, asked = todo._up, []
+
+    def up():
+        asked.append(1)
+        real_up()
+    todo._up = up
+    body = call("log", text="idea: a weekly food chart")
+    assert body["outcome"] == "saved" and asked == []
+    assert held.send_waiting_todos(datetime.now(timezone.utc)) == 0 and asked  # the job tries, they keep waiting
+    assert n("SELECT count(*) AS n FROM todo_actions WHERE op = 'waiting' AND undone_at IS NULL") == 3
 
 
 def test_ticking_off_is_straight_away_and_undo_puts_it_back(call, fake, todo):

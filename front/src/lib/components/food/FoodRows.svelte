@@ -73,7 +73,7 @@
       placeholder="e.g. Ate out, portions guessed"
       bind:value={food.noteText}
       oninput={() => (food.noteErr = null)}
-      class="h-11 w-full rounded-lg border border-line bg-panel px-3 text-[15px] text-text desktop:h-9 desktop:max-w-[560px]"
+      class="h-11 w-full rounded-lg border border-line bg-panel px-3 text-base text-text desktop:h-9 desktop:max-w-[560px] desktop:text-sm"
     />
     {#if food.noteErr}<p role="alert" class="m-0 rounded-lg bg-amber-bg px-2.5 py-2 text-amber" data-note-err>{food.noteErr}</p>{/if}
     <div class="flex flex-wrap gap-2">
@@ -184,7 +184,7 @@
           placeholder="e.g. Lunch at work"
           bind:value={food.usualName}
           oninput={() => (food.usualErr = null)}
-          class="h-11 w-full rounded-lg border border-line bg-panel px-3 text-[15px] text-text desktop:h-9 desktop:max-w-96"
+          class="h-11 w-full rounded-lg border border-line bg-panel px-3 text-base text-text desktop:h-9 desktop:max-w-96 desktop:text-sm"
         />
         {#if food.usualErr}<p role="alert" class="m-0 rounded-lg bg-amber-bg px-2.5 py-2 text-amber" data-usual-err>{food.usualErr}</p>{/if}
         <div class="flex gap-2">

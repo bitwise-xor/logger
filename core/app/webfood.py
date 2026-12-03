@@ -11,7 +11,7 @@ from typing import Optional
 
 from psycopg.types.json import Jsonb
 
-from . import commands, foodpage, logbook, record, todaypage, v1_log, webundo
+from . import commands, foodpage, logbook, record, todaypage, v1_log, waterline, webundo
 from .db import connect
 from .todaypage import _plain
 from .v1_log import ReadBack, RecipeDef, RecipeItem, Reject
@@ -151,20 +151,11 @@ def water(form, key: Optional[str], ml: Optional[int] = None) -> dict:
     The first tap adds "Water" to the catalogue (0 kcal, per 100 ml, a drink); an entry from here is always a drink.
     ml: another amount than the glass (the hub's add_water, hubtools.py); the button sends none."""
     with connect() as conn, conn.cursor() as cur:
-        f = cur.execute("SELECT id, active, basis FROM foods WHERE lower(name) = 'water'").fetchone()
-        if f and not f["active"]:
-            return _rejected("Water is retired in your catalogue: bring it back on the Food page first.")
-        if f and f["basis"] != "ml":
-            return _rejected("Water in your catalogue is measured in g: change it to ml on the Food page first.")
-        if not f:
-            f = cur.execute("""INSERT INTO foods (name, basis, kcal, protein, fat, sat_fat, carbs, fibre, sugar_total, sugar_added,
-                                                  sodium_mg, caffeine_mg, source, source_note, is_drink, created_by)
-                               VALUES ('Water', 'ml', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'database', 'plain water, added by the water bar',
-                                       true, 'user') RETURNING id""").fetchone()
-            logbook._audit(cur, "web_change", "changed", {"what": "water added to the catalogue", "ids": [f["id"]]}, logbook.WEB)
+        f = waterline.food(cur, logbook.WEB)  # the catalogue's Water, added on the first tap (shared with typed water)
+    if isinstance(f, str):
+        return _rejected(f)
     ml = ml or todaypage.WATER_GLASS
-    item = {"food": f"N{f['id']}", "food_en": "Water", "amount": ml, "unit": "ml", "grams_per_unit": None,
-            "cooked": False, "drink": True, "when": None, "note": None}
+    item = waterline.item(f["id"], ml)
     # button: two glasses within 30 minutes are meant, not a repeat to ask about (a double tap is stopped by the key)
     return logbook.log(f"Water {ml} ml (water bar)", key, _pred(food=[item]), channel=logbook.WEB, button=True)
 

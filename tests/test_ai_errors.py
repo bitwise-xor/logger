@@ -7,7 +7,9 @@ import httpx2
 import pytest
 from anthropic._exceptions import OverloadedError
 
-from app import coach, labelread, logbook
+from datetime import datetime, timezone
+
+from app import coach, held, labelread, logbook
 from app.ai.provider import AnthropicProvider, ProviderError
 from conftest import owner_sql
 from test_coach import coach_me
@@ -112,12 +114,17 @@ def test_a_to_do_the_ai_cannot_place_waits_and_the_message_is_saved(flaky, todo)
     out = logbook.log("todo: buy milk, cola, potatoes", "k3")
     assert out["outcome"] == "saved" and "The AI service did not answer: 'Potatoes' waits" in out["message"]
     assert [r["op"] for r in owner_sql("SELECT op FROM todo_actions ORDER BY id")] == ["exists", "reopened", "waiting"]
-    assert logbook.log("weight 90", "k4")["outcome"] == "saved"  # the retry of the waiting item fails again: still saved
+    assert logbook.log("weight 90", "k4")["outcome"] == "saved"
+    assert held.send_waiting_todos(datetime.now(timezone.utc)) == 0  # the 5-minute job: the AI still down, it keeps waiting
     assert n("SELECT count(*) AS n FROM todo_actions WHERE op = 'waiting' AND undone_at IS NULL") == 1
     flaky.failing = ()
     out = logbook.log("weight 90 kg", "k5")
-    assert "Sent to Todoist now" in out["message"] and "Created: Potatoes" in out["message"]
+    assert "Sent to Todoist now" not in out["message"]  # a save no longer sends what waits (core item 43) ...
+    assert [e[2] for e in todo.log if e[0] == "add"] == []
+    held.run()  # ... the 5-minute job does
+    assert n("SELECT count(*) AS n FROM todo_actions WHERE op = 'waiting' AND undone_at IS NULL") == 0
     assert [e[2] for e in todo.log if e[0] == "add"] == ["Potatoes"]
+    assert owner_sql("SELECT detail FROM audit_log WHERE tool = 'held' AND outcome = 'todos_sent'")[0]["detail"]["sent"] == 1
 
 
 def test_new_to_a_shopping_question_while_the_ai_is_down_keeps_the_question(flaky, todo):

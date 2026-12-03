@@ -83,7 +83,7 @@ def test_a_claim_made_while_the_owner_saves_waits_and_then_finds_it_saved(fake, 
     under READ COMMITTED; A deletes the row as it commits, so B's claim then finds nothing."""
     keep(TEXT, "o4", fake)
     hid = kept()[0]["id"]
-    real_read, real_retry = logbook._read, logbook.todos.retry
+    real_read, real_save = logbook._read, logbook._save
     seen = {}
 
     def slow_read(*a, **k):  # A's AI read takes longer than the lease
@@ -97,15 +97,15 @@ def test_a_claim_made_while_the_owner_saves_waits_and_then_finds_it_saved(fake, 
         seen["waited"] = _waiting_for_a_lock()
         seen["alive"] = t.is_alive()
         seen["thread"] = t
-        return real_retry(cur, *a, **k)
+        return real_save(cur, *a, **k)
     monkeypatch.setattr(logbook, "_read", slow_read)
-    monkeypatch.setattr(logbook.todos, "retry", claim_meanwhile)
+    monkeypatch.setattr(logbook, "_save", claim_meanwhile)
     out = logbook.read_held(hid, background=True)
     seen["thread"].join(10)
     assert out["outcome"] == "saved" and n(FOOD) == 1 and kept() == []
     assert seen["waited"] and seen["alive"]  # B's claim waited for A's save ...
     assert seen["b"] is None  # ... and then found it saved
-    monkeypatch.setattr(logbook.todos, "retry", real_retry)
+    monkeypatch.setattr(logbook, "_save", real_save)
     assert logbook.read_held(hid)["outcome"] == "rejected" and n(FOOD) == 1
 
 
@@ -114,7 +114,7 @@ def test_a_claim_made_while_the_owner_keeps_it_for_the_owner_takes_it_after(fake
     for it then takes it, so Try again still works."""
     keep("why is that?", "o5", fake)
     hid = kept()[0]["id"]
-    real_read, real_retry = logbook._read, logbook.todos.retry
+    real_read, real_save = logbook._read, logbook._save
     seen = {}
 
     def slow_read(*a, **k):
@@ -126,9 +126,9 @@ def test_a_claim_made_while_the_owner_keeps_it_for_the_owner_takes_it_after(fake
         t = threading.Thread(target=lambda: seen.update(b=held.claim(hid)))
         t.start()
         seen["waited"], seen["thread"] = _waiting_for_a_lock(), t
-        return real_retry(cur, *a, **k)
+        return real_save(cur, *a, **k)
     monkeypatch.setattr(logbook, "_read", slow_read)
-    monkeypatch.setattr(logbook.todos, "retry", claim_meanwhile)
+    monkeypatch.setattr(logbook, "_save", claim_meanwhile)
     out = logbook.read_held(hid, background=True)
     seen["thread"].join(10)
     assert out["outcome"] == "not_logged" and out["held_id"] == hid and seen["waited"]

@@ -27,7 +27,10 @@ def recent_wake() -> datetime:
     """A wake-up 2 hours ago: within 12 hours, so Bed is still the night before it (at 07:00 of today it was over 12 hours ago
     at night, when Bed is already for the next sleep, test_nextsleep.py)."""
     up = (datetime.now(BERLIN) - timedelta(hours=2)).replace(second=0, microsecond=0)
-    event("wake", up.date(), f"{up:%H:%M}")
+    eid = event("wake", up.date(), f"{up:%H:%M}")
+    # its day as the app stores a wake-up (cycle.py: wake_day, its calendar date), not log_day's: at night, 2 hours after
+    # midnight, log_day still gives the day before (core item 57: this broke the bed tests every night until 03.12.2026)
+    owner_sql("UPDATE events SET day = wake_day(event_at, id) WHERE id = %s", eid)
     return up
 
 

@@ -5,7 +5,8 @@
  * - The key rule: every tap gets a new `key`; the same tap sent again (after a sign-in) keeps its key, so the door saves it once.
  * - Newest answer wins: when two saves overlap, an answer that comes back after a newer one's is dropped (its day is older).
  *   Not a typed line's (step D, deploy 81): the AI reads it for up to 40 s, and its day is read only after that, so it is newer
- *   than that of a tap made meanwhile (SLOW).
+ *   than that of a tap made meanwhile (SLOW). A problem is never dropped (web 76): an older tap that was not saved, or may not
+ *   have been, is said even when a newer tap answered first; it brings no day, so it does not make a later answer old either.
  * - Signed out mid-save: the tap and its key are kept in the tab's sessionStorage; after the sign-in Today sends it again
  *   (only a tap the door can tell apart by its key, and only within 10 minutes).
  * - No answer (Web 65, 21.11.2026): a send that went out and heard nothing back (the browser's wait of WAIT_MS ran out, the network
@@ -226,8 +227,12 @@ export class Saver {
     return { ...kept, fresh: this.#d.now() - kept.at <= RESEND_MS && mayResend(kept.action) };
   }
 
-  /** Only the newest save's answer counts: an older one that arrives after it is dropped (but never a typed line's, SLOW). */
+  /**
+   * Only the newest save's answer counts: an older one that arrives after it is dropped (but never a typed line's, SLOW).
+   * A problem always counts (web 76): "Not saved" must never go unsaid; it carries no day, so it leaves the newest-day mark.
+   */
   #take<A>(seq: number, action: string, sent: Sent<A>): Sent<A> {
+    if (sent.kind !== 'answer') return sent;
     if (seq < this.#shown && !SLOW.has(action)) return { kind: 'stale' };
     this.#shown = Math.max(this.#shown, seq);
     return sent;
