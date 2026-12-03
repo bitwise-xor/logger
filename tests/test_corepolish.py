@@ -107,6 +107,17 @@ def test_the_english_name_suggestion_still_teaches_the_users_word():
     assert answer(cc)["outcome"] == "saved" and aliases(cc) == ["frischkaese"]
 
 
+def test_an_answered_food_is_saved_at_the_question_s_moment_whatever_zone_it_was_stored_in():
+    """The question below stores its time in UTC (the app stores Berlin): record.answer turned it into text without the zone and
+    the text was read as Berlin time, an hour or two early - and in the future on the evening test clock (03.12.2026)."""
+    yog = add("Yogurt, plain")
+    question("yoghurt", [yog])
+    asked = datetime.fromisoformat(json.loads(owner_sql("SELECT payload::text AS p FROM pending")[0]["p"])["now"])
+    assert answer(yog)["outcome"] == "saved"
+    [r] = owner_sql("SELECT eaten_at FROM food_entries")
+    assert abs((r["eaten_at"] - asked).total_seconds()) < 60  # the minute it was asked (the text keeps minutes)
+
+
 # ---- audit log -------------------------------------------------------------------------------------
 
 def test_the_audit_log_separates_cached_tokens_and_records_the_second_read(fake):

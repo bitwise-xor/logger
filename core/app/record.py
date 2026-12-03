@@ -24,6 +24,7 @@ from .foods import amount, pick, related
 from .v1_food import _find_foods, _fkey, _food_cat, _resolve_type, _types
 from .v1_log import Entry, FoodItem, MealUse, NewFood, ReadBack, Reject
 from .v1_thoughts import Thought
+from .when import BERLIN
 
 ESCALATION_MODEL = "claude-sonnet-5-5"
 EXTRACTOR = "v2-ai-1"
@@ -263,7 +264,9 @@ def answer(cur, pending_id: str, reply: str, now: datetime) -> dict:
     if q["kind"] not in ("food", "amount"):
         return {"outcome": "rejected", "reason": f"answers to '{q['kind']}' questions are not supported yet: log the item again"}
     cat = _food_cat(cur)
-    asked_at = datetime.fromisoformat(q["now"])
+    # Berlin, as logbook reads it: _iso drops the zone and parse_when reads the text as Berlin time, so a question stored in
+    # UTC would put the food 1-2 hours early (found 03.12.2026 by the night-time tests; the app itself stores Berlin)
+    asked_at = datetime.fromisoformat(q["now"]).astimezone(BERLIN)
     it = dict(q["item"])
     alias_note = None
     grams = None
@@ -409,7 +412,7 @@ def add_food(cur, name: str, values: dict, channel: str, now: datetime, question
         it = q["item"]
         if it["amount"] is None:
             return {"outcome": "rejected", "reason": "the waiting item has no amount: log it again with the amount"}
-        when = datetime.fromisoformat(q["now"])
+        when = datetime.fromisoformat(q["now"]).astimezone(BERLIN)  # Berlin, as in answer above
         ts, date_only, tprob = read_when(it["when"], when)
         item = FoodItem(food=name, amount=it["amount"], unit=it["unit"], unit_g=it["grams_per_unit"], when=_iso(ts, date_only),
                         note=it["note"], drink=it["drink"] if it["drink"] is not None else drink, new=nf, confirmed=confirmed)
