@@ -65,7 +65,7 @@ def _course_name(cur, name: str) -> str:
     short = DOSE.sub("", name).strip()
     if short and _active_courses(cur, short):
         return short
-    cur.execute("SELECT * FROM medications WHERE stop_date IS NULL OR stop_date > current_date ORDER BY id")
+    cur.execute("SELECT * FROM medications WHERE stop_date IS NULL OR stop_date > log_day(now()) ORDER BY id")
     rows = cur.fetchall()
     words = [w for w in re.findall(r"[\w-]+", name.lower()) if len(w) > 2 and not w.isdigit() and w not in ("the", "and", "tablet")]
     hits = [r for r in rows if any(w in f"{r['name']} {r['ingredient'] or ''}".lower() for w in words)]

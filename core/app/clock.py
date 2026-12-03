@@ -3,6 +3,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Optional
 
+from . import dayrule
 from .when import parse_when
 
 
@@ -15,7 +16,7 @@ def read_when(text: Optional[str], now: datetime) -> tuple[datetime, bool, Optio
     if not w:
         return now, False, f"time '{text}' not readable"
     ts, date_only = w
-    if (not date_only and re.search(r"\byesterday\b|\bgestern\b", text.lower()) and ts.hour < 5 and now.hour >= 5
+    if (not date_only and re.search(r"\byesterday\b|\bgestern\b", text.lower()) and ts.hour < dayrule.EARLY_H and now.hour >= dayrule.EARLY_H
             and ts.date() == now.date() - timedelta(days=1)):
         ts += timedelta(days=1)
     return ts, date_only, None

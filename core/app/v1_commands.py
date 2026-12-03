@@ -9,9 +9,9 @@ from decimal import Decimal
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from . import cycle
+from . import cycle, dayrule
 from .v1_food import _find_foods, _fkey, _food_cat, _norm, _num, _resolve_type, _to_amount, _types
-from .v1_log import (BERLIN, FOOD_VERSION, Reject, _NUT, _NUT_LABEL, _day_line, _day_of, _dm, _fdesc, _food_line100, _food_today,
+from .v1_log import (BERLIN, FOOD_VERSION, Reject, _NUT, _NUT_LABEL, _day_line, _dm, _fdesc, _food_line100,
                      _meal_spec_items, _n, _range_problems, fmt, parse_when)
 from .v1_thoughts import Area, NextStep, Source, Stage, ThoughtType, _add_link, _match_project, _short, _thought_row
 
@@ -46,7 +46,7 @@ def _find_health(cur, what: str, since, until, limit) -> str:
     key = _norm(what)
     lo_b, hi_b = _bound(since, False), _bound(until, True)
     lo, hi = (lo_b.date() if lo_b else None), (hi_b.date() if hi_b else None)
-    rule = " (before 05:00 still counts as the previous day)" if now.hour < 5 and not _food_today_wake(cur, now) else ""
+    rule = " (before 05:00 still counts as the previous day)" if now.hour < dayrule.EARLY_H and not _food_today_wake(cur, now) else ""
     lab = _find_lab(cur, key, what, lo, hi, limit)
     if lab is not None:
         return lab
@@ -565,13 +565,14 @@ def _find_lab(cur, key: str, what: str, lo: Optional[date], hi: Optional[date], 
             out.append(f"{cat}: " + "; ".join(r["name"] + (f" ({r['unit']})" if r["unit"] else "") for r in rows if r["category"] == cat))
         return "\n".join(out)
     if key in ("med list", "medication list", "medications", "medications list", "drugs", "drug list"):
-        cur.execute("SELECT * FROM medications ORDER BY (stop_date IS NOT NULL AND stop_date <= current_date), start_date NULLS LAST, id")
+        cur.execute("SELECT * FROM medications ORDER BY (stop_date IS NOT NULL AND stop_date <= log_day(now())), start_date NULLS LAST, id")
         rows = cur.fetchall()
         if not rows:
             return "No medication courses stored."
+        today = dayrule.today(cur)
         out = ["Medication courses (change with D<n>):"]
         for r in rows:
-            active = r["stop_date"] is None or r["stop_date"] > datetime.now(BERLIN).date()  # Berlin's date, not the container's UTC
+            active = r["stop_date"] is None or r["stop_date"] > today  # the logging day, as on the Medical page
             s = f"{'active ' if active else 'stopped'} {_course_text(r)}"
             s += "".join(f" | {x}" for x in (r["drug_class"], f"for {r['indication']}" if r["indication"] else None) if x)
             s += " | " + (f"from {r['start_date'].strftime('%d.%m.%Y')}" if r["start_date"] else "start unknown")
@@ -1867,7 +1868,7 @@ def _food_day_view(cur, day: date, now: datetime) -> str:
     cur.execute("SELECT * FROM v_food_log WHERE day=%s ORDER BY is_drink, meal, time NULLS LAST, id", (day,))
     rows = cur.fetchall()
     if not rows:
-        extra = " (no wake-up logged in the last 18 h, so this is the 05:00 day)" if day == (now - timedelta(hours=5)).date() and not _food_today_wake(cur, now) else ""
+        extra = " (no wake-up logged in the last 18 h, so this is the 05:00 day)" if day == dayrule.early(now) and not _food_today_wake(cur, now) else ""
         return f"No food logged for {day.strftime('%d.%m.%Y')}.{extra}"
     cur.execute("SELECT meal, items, kcal, protein FROM v_food_day WHERE day=%s AND NOT is_total ORDER BY meal", (day,))
     mt = {r["meal"]: r for r in cur.fetchall()}
@@ -1911,7 +1912,7 @@ def _food_repeats(cur, lo: Optional[date], hi: Optional[date], now: datetime, mi
     most of the group's meals contain; brands of the same food count as one kind. Groups are ranked by recency (a meal's weight
     halves every 7 days), so what you eat now comes before what you ate a month ago."""
     lo = lo or (now - timedelta(days=30)).date()
-    today = now.date()
+    today = dayrule.of(cur, now)
     cur.execute("""SELECT e.day, e.meal, e.food_id, f.name, e.amount FROM food_entries e JOIN foods f ON f.id=e.food_id
                    WHERE NOT e.is_drink AND e.meal > 0 AND e.day >= %s AND (%s::date IS NULL OR e.day <= %s)
                    ORDER BY e.day, e.meal, e.eaten_at, e.id""", (lo, hi, hi))
@@ -1985,7 +1986,7 @@ def _find_food(cur, what: str, since, until, limit) -> str:
     if m:
         return _food_detail(cur, m[1], int(m[2]), now)
     if key in ("", "today", "day"):
-        return _food_day_view(cur, lo or _food_today(cur, now), now)
+        return _food_day_view(cur, lo or dayrule.of(cur, now), now)
     if key in ("targets", "target"):
         cur.execute("SELECT * FROM food_targets ORDER BY valid_from")
         rows = cur.fetchall()
@@ -2035,7 +2036,7 @@ def _find_food(cur, what: str, since, until, limit) -> str:
         col = _TOP.get(key[4:].strip())
         if not col:
             return "top <" + ", ".join(sorted({k for k in _TOP})) + ">"
-        hi_d = hi or _food_today(cur, now)
+        hi_d = hi or dayrule.of(cur, now)
         lo_d = lo or hi_d - timedelta(days=13)
         cur.execute(f"""SELECT f.id, f.name, round(sum(e.{col}), 1) AS total, count(*) AS n, count(*) FILTER (WHERE e.{col} IS NULL) AS unk
                         FROM food_entries e JOIN foods f ON f.id=e.food_id WHERE e.day BETWEEN %s AND %s
@@ -2048,7 +2049,7 @@ def _find_food(cur, what: str, since, until, limit) -> str:
                 + (f" ({t['u']} entries unknown)" if t["u"] else "") + "\n"
                 + "\n".join(f"N{r['id']} {r['name']}: {_n(r['total'])} {unit} ({r['n']}x)" + (f", {r['unk']} unknown" if r["unk"] else "") for r in rows if r["total"] is not None))
     if key == "week":
-        hi_d = hi or _food_today(cur, now)
+        hi_d = hi or dayrule.of(cur, now)
         lo_d = lo or hi_d - timedelta(days=6)
         cur.execute("SELECT * FROM v_food_day WHERE is_total AND day BETWEEN %s AND %s ORDER BY day", (lo_d, hi_d))
         rows = cur.fetchall()

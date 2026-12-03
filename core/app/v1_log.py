@@ -11,10 +11,10 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from . import body, cycle
+from . import body, cycle, dayrule
 from .v1_food import (_UNIT_BASE, _UNIT_GENERIC, _UNIT_SYN, _find_foods, _fkey, _food_cat, _norm, _num, _resolve_type,
                       _silent_close, _sing, _to_amount, _types, _unit_rows, _use_counts, _words_in)
-from .when import BERLIN, _day_of, parse_when
+from .when import BERLIN, parse_when
 
 HEALTH_VERSION = "chat-health-v1"
 
@@ -157,7 +157,7 @@ def _prepare_entries(cur, entries: list[Entry], now: datetime) -> list[dict]:
         if e.when and not w:
             raise Reject(f"could not read the time '{e.when}' for {name}")
         ts, date_only = w if w else (now, False)
-        day = cycle.entry_day(cur, name, ts, date_only, msg_wakes)  # was the 05:00 rule (_day_of) until 05.11.2026
+        day = cycle.entry_day(cur, name, ts, date_only, msg_wakes)  # was the 05:00 rule (dayrule.early) until 05.11.2026
         p = {"t": t, "name": name, "ts": ts, "date_only": date_only, "day": day, "v1": None, "v2": None,
              "period": None, "details": {}, "note": e.note, "notes": [], "confirmed": False}
         problems: list[str] = []
@@ -372,7 +372,7 @@ def _food_when(cur, text: Optional[str], now: datetime, health: list[dict], no_w
     if d:
         return ts, True, d, "wake", problems, False
     if no_wake:
-        return ts, True, (ts - timedelta(hours=5)).date(), "fallback_05", problems, False
+        return ts, True, dayrule.early(ts), "fallback_05", problems, False
     return ts, True, None, None, problems, True
 
 
@@ -446,7 +446,7 @@ def _meal_spec_items(cur, spec: str, now: datetime) -> list[tuple[int, float]]:
     else:
         raise Reject(f"from_meal '{spec}': say the day and the meal number, e.g. 'yesterday 1' or '19.10. 2'")
     if dtext in ("", "today", "heute"):
-        day = _food_today(cur, now)
+        day = dayrule.of(cur, now)
     else:
         w = parse_when(dtext, now)
         if not w:
@@ -690,7 +690,7 @@ def _insert_food(cur, raw_id: int, prep: dict, out: list[str], notes: list[str])
                                   created_by, is_drink)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'claude',%s) RETURNING id""",
             (v["name"], [], nf.basis, nf.kcal, nf.protein, nf.fat, nf.sat_fat, nf.carbs, nf.fibre, nf.sugar_total, nf.sugar_added,
-             nf.sodium_mg, nf.caffeine_mg, None, nf.source, nf.source_note, datetime.now(BERLIN).date(), nf.state, review,
+             nf.sodium_mg, nf.caffeine_mg, None, nf.source, nf.source_note, dayrule.calendar(), nf.state, review,
              "estimate added from chat; check when convenient" if review else None, bool(v.get("drink"))))
         v["id"] = cur.fetchone()["id"]
         unknown = [_NUT_LABEL[c] for c in _NUT if getattr(nf, c) is None]
@@ -804,8 +804,3 @@ def _move_health(cur, wake_ts: datetime, wake_day: date, notes: list[str]) -> No
     if moved:
         notes.append(f"{moved} health entr{'y' if moved == 1 else 'ies'} logged after this wake-up moved to {_dm(wake_day)}")
 
-
-def _food_today(cur, now: datetime) -> date:
-    cur.execute("SELECT food_day(%s) AS d", (now,))
-    d = cur.fetchone()["d"]
-    return d or (now - timedelta(hours=5)).date()

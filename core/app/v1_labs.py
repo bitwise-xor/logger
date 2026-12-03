@@ -216,7 +216,7 @@ def _med_date(text: Optional[str], now: datetime, what: str) -> tuple[Optional[d
 
 def _active_courses(cur, name: str) -> list[dict]:
     k = _tkey(name)
-    cur.execute("SELECT * FROM medications WHERE stop_date IS NULL OR stop_date > current_date ORDER BY id")
+    cur.execute("SELECT * FROM medications WHERE stop_date IS NULL OR stop_date > log_day(now()) ORDER BY id")
     rows = cur.fetchall()
     hit = [r for r in rows if k in (_tkey(r["name"]), _tkey(r["ingredient"] or ""))]
     if not hit:
@@ -244,7 +244,7 @@ def _prepare_meds(cur, meds: list[Med], now: datetime) -> list[dict]:
         else:
             act = _active_courses(cur, m.name)
             if not act:
-                cur.execute("SELECT * FROM medications WHERE stop_date IS NULL OR stop_date > current_date ORDER BY id")
+                cur.execute("SELECT * FROM medications WHERE stop_date IS NULL OR stop_date > log_day(now()) ORDER BY id")
                 cur_list = ", ".join(_course_text(r) for r in cur.fetchall()) or "none"
                 raise Reject(f"no active medication matches '{m.name}' (active: {cur_list})")
             if len(act) > 1:

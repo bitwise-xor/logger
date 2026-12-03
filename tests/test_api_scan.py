@@ -3,11 +3,13 @@ daily gaps", 1a): GET /api/v1/foods/barcode and /foods/off, POST /food/label (on
 and /lookup, each through app.'s own function (webfood.scanned, off_values, labelread.read, label_add, look_up). The AI and Open
 Food Facts are fakes (no network). Every name, food, barcode and number is invented."""
 import json
+from datetime import datetime
 
 import pytest
 
 from app import api, labelread, logbook, webfood
 from app.ai.provider import ProviderError, Usage
+from app.when import BERLIN
 from conftest import owner_sql
 from test_api_door import NOT_FOUND, door, door_on, signed_in  # noqa: F401 - door_on is autouse
 from test_api_saves import KEYS, Door, got_undo, n  # noqa: F401
@@ -202,12 +204,13 @@ def test_signed_out_and_door_off(method, path, monkeypatch, vision):
 # ---- adding the checked values ----------------------------------------------------------------------------------------------------
 
 def test_the_checked_values_add_the_food_and_an_amount_logs_it_with_undo(sv, fake):
-    j = shaped(sv.post("/food/labeladd", **GRANOLA_FORM, barcode=CODE, amount=45, time="08:30", key="lbl-door-1"))
+    hm = datetime.now(BERLIN).strftime("%H:%M")  # the current minute: today's day at any hour (08:30 at 05:30 is yesterday's)
+    j = shaped(sv.post("/food/labeladd", **GRANOLA_FORM, barcode=CODE, amount=45, time=hm, key="lbl-door-1"))
     assert j["outcome"] == "saved" and j["head"].startswith("Added Test crunchy granola to your catalogue.") and j["tone"] == "ok"
     assert catalogue() == [{"name": "Test crunchy granola", "basis": "g", "kcal": 452, "barcode": CODE, "source": "label"}]
     assert [r["food"] for r in j["day"]["rows"]] == ["Test crunchy granola"] and fake.calls == []
     u = got_undo(j)
-    again = shaped(sv.post("/food/labeladd", **GRANOLA_FORM, barcode=CODE, amount=45, time="08:30", key="lbl-door-1"))
+    again = shaped(sv.post("/food/labeladd", **GRANOLA_FORM, barcode=CODE, amount=45, time=hm, key="lbl-door-1"))
     assert again["replayed"] and again["undo"] == u and len(catalogue()) == 1 and n("SELECT count(*) AS n FROM food_entries") == 1
     back = shaped(sv.post("/undo", token=u["token"]))
     assert back["outcome"] == "changed" and n("SELECT count(*) AS n FROM food_entries") == 0

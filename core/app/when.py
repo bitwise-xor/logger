@@ -106,9 +106,3 @@ def parse_when(text: Optional[str], now: datetime) -> Optional[tuple[datetime, b
         if datetime.combine(day, t, tzinfo=BERLIN) > now + timedelta(hours=1):
             day = today - timedelta(days=1)
     return datetime.combine(day, t, tzinfo=BERLIN), date_only
-
-
-def _day_of(ts: datetime, type_name: str) -> date:
-    """Logical day: local time minus 5 h (before 05:00 counts as the previous day); wake-ups use their own calendar date."""
-    local = ts.astimezone(BERLIN)
-    return local.date() if type_name == "wake" else (local - timedelta(hours=5)).date()

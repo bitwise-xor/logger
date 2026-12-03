@@ -15,7 +15,7 @@ from typing import Optional
 
 from psycopg.types.json import Jsonb
 
-from . import logbook
+from . import dayrule, logbook
 from .db import connect
 
 SOURCES = ("web", "chat", "pick")
@@ -111,8 +111,7 @@ def _words(v, n: int = 12) -> list[str]:
 
 
 def today(cur):
-    cur.execute("SELECT log_day(now()) AS d")
-    return cur.fetchone()["d"]
+    return dayrule.today(cur)
 
 
 # ---- what the pages show ---------------------------------------------------------------------------

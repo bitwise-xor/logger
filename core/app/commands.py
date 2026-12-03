@@ -10,10 +10,10 @@ from datetime import datetime, timedelta
 from psycopg.types.json import Jsonb
 
 from .ai import command as reader
-from . import labs, privateline, todos
+from . import dayrule, labs, privateline, todos
 from .ai.provider import Provider, Usage
 from .todoist import TodoistError
-from .v1_commands import Ask, _bound, _food_today, _change, _delete_thought, _find, _find_food, _find_health, _find_private
+from .v1_commands import Ask, _bound, _change, _delete_thought, _find, _find_food, _find_health, _find_private
 from .v1_food import _num
 from .v1_log import Reject, _day_line, _dm, fmt
 from .v1_thoughts import _short, _thought_row
@@ -27,7 +27,7 @@ QUESTION_HOURS = 72
 
 def context(cur, now: datetime) -> str:
     """Recent entries with their ids, for the reader: food and health of today and yesterday, the newest thoughts."""
-    since = now.astimezone(BERLIN).date() - timedelta(days=1)
+    since = dayrule.of(cur, now) - timedelta(days=1)
     lines = []
     cur.execute("""SELECT id, day, time, meal, food, amount, unit, is_drink FROM v_food_log WHERE day >= %s
                    ORDER BY day, time NULLS FIRST, id""", (since,))
@@ -49,7 +49,7 @@ def context(cur, now: datetime) -> str:
                        WHERE v.report_id = %s ORDER BY v.id""", (rep["id"],))
         lines.append(f"Newest lab report R{rep['id']} ({_dm(rep['collected_date'])}): "
                      + ", ".join(f"V{r['id']} {r['name']}" for r in cur.fetchall()))
-    cur.execute("SELECT id, name, dose FROM medications WHERE stop_date IS NULL OR stop_date > current_date ORDER BY id")
+    cur.execute("SELECT id, name, dose FROM medications WHERE stop_date IS NULL OR stop_date > log_day(now()) ORDER BY id")
     meds = cur.fetchall()
     if meds:
         lines.append("Active medication: " + ", ".join(f"D{r['id']} {r['name']}" + (f" {r['dose']}" if r["dose"] else "") for r in meds))
@@ -91,7 +91,7 @@ def _food_days(cur, a: dict, now: datetime) -> dict:
     for k in ("since", "until"):
         n = words.get(str(a.get(k) or "").strip().lower())
         if n is not None:
-            a[k] = f"{_food_today(cur, now) - timedelta(days=n):%d.%m.%Y}"
+            a[k] = f"{dayrule.of(cur, now) - timedelta(days=n):%d.%m.%Y}"
     return a
 
 

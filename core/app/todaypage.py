@@ -5,7 +5,7 @@ import re
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-from . import body, bodypage, coachpage, cycle, gratitudepage, gympage, habitaim, healthpage, homepage, rules, uiprefs
+from . import body, bodypage, coachpage, cycle, dayrule, gratitudepage, gympage, habitaim, healthpage, homepage, rules, uiprefs
 from .db import connect
 from .webentry import esc, hidden, icon, key
 
@@ -208,7 +208,7 @@ def load(asked: date | None = None) -> dict:
             raw["next_sleep"] = True
         watch_up = cycle.watch_wake(cur, clock()) if day == today else None
         cur.execute("""SELECT * FROM (
-                         SELECT 't' || t.id AS ref, 'thought' AS kind, t.summary AS what, (t.logged_at AT TIME ZONE 'Europe/Berlin')::date AS day,
+                         SELECT 't' || t.id AS ref, 'thought' AS kind, t.summary AS what, log_day(t.logged_at) AS day,
                                 t.review_reason AS reason, t.logged_at AS at, t.thought_type AS a, t.area AS b, NULL::numeric AS v1, NULL::numeric AS v2, NULL AS unit
                            FROM thoughts t WHERE t.needs_review
                          UNION ALL SELECT 'f' || e.id, 'food', f.name, e.day, e.review_reason, e.logged_at, NULL, NULL, e.amount, NULL, f.basis
@@ -241,7 +241,7 @@ def _checkin_day(cur, day: date, today: date, w, got: dict):
     if w:
         if now >= w["event_at"] + timedelta(hours=CHECKIN_AFTER_WAKE_H):
             return today, got
-    elif now.hour >= CHECKIN_FROM or now.hour < 5:
+    elif now.hour >= CHECKIN_FROM or now.hour < dayrule.EARLY_H:
         return today, got
     y = today - timedelta(days=1)
     cur.execute("""SELECT DISTINCT ON (t.name) t.name, m.value1 FROM measurements m JOIN log_types t ON t.id = m.type_id
