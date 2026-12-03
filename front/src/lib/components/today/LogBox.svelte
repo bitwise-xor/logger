@@ -1,8 +1,9 @@
 <script lang="ts">
   import AnswerBar from '#lib/components/today/AnswerBar.svelte';
   import ScanSheet from '#lib/components/today/ScanSheet.svelte';
+  import { foodList } from '#lib/foodlist.js';
   import { tabStorage, takeWords } from '#lib/recent.js';
-  import { lastAmount, moved, picked, suggest, typedPart, type SuggestFood, type Suggestion } from '#lib/suggest.js';
+  import { lastAmount, moved, picked, suggest, typedPart, type Suggestion } from '#lib/suggest.js';
   import { getToday } from '#lib/today.svelte.js';
   import { afterNavigate } from '$app/navigation';
   import { onMount, tick } from 'svelte';
@@ -102,10 +103,9 @@
     void today.log(words);
   }
 
-  // Food suggestions (deploy 117, app.'s rules: src/lib/suggest.ts): the foods are asked for once, on the box's first focus; a food that
-  // cannot be read means no suggestions and nothing said. Only typing asks for them (the input event), never the microphone's words.
-  let foods: SuggestFood[] | null = null;
-  let asked = false;
+  // Food suggestions (deploy 117, app.'s rules: src/lib/suggest.ts): the foods are asked for on the box's focus and kept for the
+  // session (src/lib/foodlist.ts, web 75); a list that cannot be read means no suggestions and nothing said. Typing shows them (the
+  // input event), never the microphone's words; and when the list arrives while the box has the focus, for what is already typed.
   let shown = $state<Suggestion[]>([]);
   let sel = $state(-1);
   // Phones: the list opens above the box and the lines being read (the box sits at the bottom); the PC: under the words.
@@ -119,12 +119,11 @@
   });
 
   function loadFoods() {
-    if (asked) return;
-    asked = true;
-    fetch('/foods/suggest', { headers: { accept: 'application/json' }, cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j: { foods?: unknown } | null) => (foods = Array.isArray(j?.foods) ? (j.foods as SuggestFood[]) : []))
-      .catch(() => (foods = []));
+    const before = foodList.foods;
+    void foodList.load().then((foods) => {
+      // letters typed before the list was in (or while a newer one was read) get their suggestions now
+      if (foods && foods !== before && field && document.activeElement === field && !listening) typed();
+    });
   }
 
   function closeList() {
@@ -133,6 +132,7 @@
   }
 
   function typed() {
+    const foods = foodList.foods;
     if (!field || !foods) return closeList();
     shown = suggest(foods, typedPart(field.value, field.selectionStart ?? field.value.length).q);
     sel = -1;

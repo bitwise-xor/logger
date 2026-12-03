@@ -7,6 +7,7 @@
 import { goto } from '$app/navigation';
 import { deserialize } from '$app/forms';
 import type { SaveAnswer, Undo } from './day.js';
+import { foodList } from './foodlist.js';
 import { Saver, type FieldValues, type Sent } from './saver.js';
 import { loginHref } from './next.js';
 
@@ -165,6 +166,7 @@ export abstract class Answers {
       return null;
     }
     const a = sent.answer;
+    foodList.saved(action); // the box's food suggestions are read again when this save can change them (web 75)
     this.take(a, action, fields);
     if (a.outcome === 'rejected' && this.inlineRefusal(action)) {
       this.closeBar();
