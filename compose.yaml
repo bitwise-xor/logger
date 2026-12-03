@@ -33,8 +33,10 @@ services:
       CORE_RW_PASSWORD: ${CORE_RW_PASSWORD}
       MCP_PATH: ${MCP_PATH}
       # 17.11.2026 (deploys 114, 115): the MCP and the watch are at logger-mcp. (before: log., whose tunnel route the owner removed)
-      ALLOWED_HOSTS: "logger-mcp.19hospitalroad.fyi,logger-core:*"  # the second: the hub's calls from another container (Host logger-core:8000)
-      PUBLIC_URL: "https://logger-mcp.19hospitalroad.fyi"  # the sign-in's issuer and the address the AI apps are sent to
+      # 03.12.2026: the VPS names (.com); the homelab VM and its .fyi names are retired. The VPS's compose.override.yaml adds the
+      # hub's private Tailscale name (logger-core.19hospitalroad.com) to this list.
+      ALLOWED_HOSTS: "logger-mcp.19hospitalroad.com,logger-core:*"  # the second: the hub's calls from another container (Host logger-core:8000)
+      PUBLIC_URL: "https://logger-mcp.19hospitalroad.com"  # the sign-in's issuer and the address the AI apps are sent to
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       TODOIST_API_TOKEN: ${TODOIST_API_TOKEN}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}  # signs the nudges' notifications (webpush.py); made once, kept in .env
@@ -61,7 +63,7 @@ services:
     mem_limit: 256m
     memswap_limit: 256m
     environment:
-      ORIGIN: https://logger.19hospitalroad.fyi  # form posts from any other origin are refused
+      ORIGIN: https://logger.19hospitalroad.com  # form posts from any other origin are refused
       DOOR_URL: http://logger-core:8000
       FRONT_TOKEN: ${FRONT_TOKEN:-}  # the same token as the core's; empty = the door is off and the sign-in says so
       NODE_OPTIONS: --max-old-space-size=192

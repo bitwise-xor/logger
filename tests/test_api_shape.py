@@ -432,6 +432,8 @@ def test_the_gym_shapes(sv, fake, monkeypatch):
     a = get(sv, "/gym/activity")["gym_activity"]
     assert set(a) == keys and set(a["setup"]) == {"title", "token_set", "intro", "steps", "note"}
     assert all(set(part) == {"text", "code"} for st in a["setup"]["steps"] for part in st)
+    # the watch address is the core's own public address (PUBLIC_URL), never a fixed host name (03.12.2026: it named the retired VM)
+    assert a["setup"]["steps"][0][1] == {"text": "https://log.example.test/watch/health", "code": True}
     monkeypatch.setenv("WATCH_TOKEN", TOKEN)
     # the Activity page's day is the calendar date (activitypage.load, as test_watch and test_api_gym): after midnight and
     # before the wake-up the logging day, day(), is the day before (core item 57)
