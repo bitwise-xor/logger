@@ -11,9 +11,11 @@ from test_webtoday import day
 
 
 def entry(label, content, summary=None, days_ago=0, hm="20:00"):
+    # the brackets matter: AT TIME ZONE binds before +, so without them hm was read in UTC and every entry landed an hour
+    # late (6 hours under the night-time test shift, past the 05:00 day line; core item 57, found 03.12.2026)
     return owner_sql(f"""INSERT INTO private.entries (channel, label, content, summary, thought_type, area, tags, event_at)
                          VALUES ('test', %s, %s, %s, 'journal', 'personal', %s,
-                                 (log_day(now()) - {int(days_ago)}) + time '{hm}' AT TIME ZONE 'Europe/Berlin') RETURNING id""",
+                                 ((log_day(now()) - {int(days_ago)}) + time '{hm}') AT TIME ZONE 'Europe/Berlin') RETURNING id""",
                      label, content, summary or content.split(":", 1)[-1].strip()[:40], ["gratitude"] if label == "gratitude" else [])[0]["id"]
 
 

@@ -195,11 +195,19 @@ def test_the_week_read_is_app_s_page_as_data(sv, p, monkeypatch):
     assert [t["key"] for t in w["food"]] == ["kcal", "protein", "fat", "carbs"] and all(set(t) == TILE for t in w["food"])
     for t in w["food"]:
         assert f'{t["label"]} per day</div><span class="n num">{t["average_text"]}' in page and f'/ {t["target_text"]} {t["unit"]}' in page
-        assert f'<td class="{t["level"]}">{t["pct"]:.0f}%</td>' in page and t["level"] == weekpage._pct_class(t["key"], t["average"], t["target"])
+        # the page rounds the exact percent, the door gives it to one decimal: 100.52 is "101%" on the page and 100.5 here,
+        # which :.0f rounds to 100 (halves go to even) - so either neighbour of the door's figure is the page's (03.12.2026)
+        assert any(f'<td class="{t["level"]}">{v:.0f}%</td>' in page for v in (t["pct"] - 0.049, t["pct"] + 0.049))
+        assert t["level"] == weekpage._pct_class(t["key"], t["average"], t["target"])
     # Health and habits: app.'s rows in app.'s order, with app.'s words
     rows = re.findall(r"<tr><td>([^<]*)</td><td>(.*?)</td></tr>", page.split("<h2>Health and habits</h2>")[1].split("</table>")[0])
     assert [(r["label"], r["value"] + (f' {r["detail"]}' if r["detail"] else "")) for r in w["health"]] == [(k, page_text(v)) for k, v in rows]
-    assert {r["key"] for r in w["health"]} >= {"sugar", "sleep", "habits", "avoid", "gym"} | ({"weight", "feel"} if p != "this" else set())
+    keys = {r["key"] for r in w["health"]}
+    assert keys >= {"sugar", "sleep", "habits", "avoid", "gym"} | ({"feel"} if p != "this" else set())
+    # the invented weights are on two days of ten: whether a period has one depends on the weekday the test runs on (a Wednesday's
+    # "last week" has none), so the Weight row is there exactly when the period has a weight (core item 57, 03.12.2026)
+    with connect() as c, c.cursor() as cur:
+        assert ("weight" in keys) == bool(weekpage.weights(cur, a, b))
     # the foods, the charts and the days
     for k, title in (("by_kcal", "Most calories"), ("by_count", "Eaten most often")):
         part = page.split(f"<h3>{title}</h3>")[1].split("</table>")[0]

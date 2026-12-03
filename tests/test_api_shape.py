@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from app import api, reads
+from app.when import BERLIN
 from conftest import owner_sql
 from test_api_door import door, door_on, signed_in  # noqa: F401 - door_on is autouse
 from test_api_reads import OFFSET, event as event_ago, pending
@@ -432,7 +433,9 @@ def test_the_gym_shapes(sv, fake, monkeypatch):
     assert set(a) == keys and set(a["setup"]) == {"title", "token_set", "intro", "steps", "note"}
     assert all(set(part) == {"text", "code"} for st in a["setup"]["steps"] for part in st)
     monkeypatch.setenv("WATCH_TOKEN", TOKEN)
-    post(client("log.19hospitalroad.fyi"), payload(day()))
+    # the Activity page's day is the calendar date (activitypage.load, as test_watch and test_api_gym): after midnight and
+    # before the wake-up the logging day, day(), is the day before (core item 57)
+    post(client("log.19hospitalroad.fyi"), payload(datetime.now(BERLIN).date()))
     a = get(sv, "/gym/activity")["gym_activity"]
     assert set(a) == keys and all(set(t) == {"key", "label", "value", "unit", "text", "avg7", "sub"} for t in a["tiles"])
     assert set(a["sleep"]) == {"hours", "text", "in_bed_from", "in_bed_to", "in_bed", "stages", "stages_text", "typed", "typed_text"}

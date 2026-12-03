@@ -96,8 +96,11 @@ def test_the_health_read_is_app_s_page_as_data(sv, fake):
     assert chart(h, "bp")["legend"][0] == {"key": "a", "text": "systolic"} and chart(h, "bp")["small"] == "mmHg"
     # the sleep times: a row per date, oldest first, bands in minutes from the row's midnight, naps, ticks
     tm = h["times"]
-    assert tm["days"] == 7 and len(tm["rows"]) == 7 and tm["rows"][-1]["date"] == t.isoformat() and not tm["empty"]
-    last = tm["rows"][-1]
+    # a row per calendar date (healthpage.times_data): between midnight and the wake-up the last row is the new date, the day
+    # after the logging day t (core item 57: this test failed every night until 03.12.2026)
+    calendar = datetime.now(BERLIN).date()
+    assert tm["days"] == 7 and len(tm["rows"]) == 7 and tm["rows"][-1]["date"] == max(t, calendar).isoformat() and not tm["empty"]
+    last = next(r for r in tm["rows"] if r["date"] == t.isoformat())
     assert {"from": 0, "to": 390, "nap": False} == {k: last["bands"][-1][k] for k in ("from", "to", "nap")}
     assert any(b["nap"] and b["from"] == 840 and b["to"] == 880 for r in tm["rows"] for b in r["bands"])
     assert any(k["at"] == 350 and k["tip"].startswith("Woke up") for r in tm["rows"] for k in r["ticks"])
