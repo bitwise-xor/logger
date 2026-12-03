@@ -7,7 +7,10 @@ today and log_day(ts) is a moment's day.
 
 Berlin's calendar date (calendar()) only where a date is meant as a calendar date: watch data per calendar date, the sleep-times
 chart's rows, a new food's source date, a wake-up's own date. Never the container's date: the container and the database set no
-time zone, so their own dates are UTC's (tests/test_no_utc_date.py)."""
+time zone, so their own dates are UTC's (tests/test_no_utc_date.py).
+
+Words in a message ("today", "yesterday", a weekday, a bare time) count from Berlin's calendar date (when.parse_when), not
+from the logging day: the owner's choice on 03.12.2026, so nothing typed between midnight and the wake-up moves day."""
 from datetime import date, datetime, timedelta
 from typing import Optional
 
