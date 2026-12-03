@@ -12,6 +12,13 @@
 # The same guard as tools/deploy.sh: only a clean main in the main checkout ships, never two deploys at once (the same lock).
 MAIN=/opt/stacks/logger
 refuse() { echo "DEPLOY REFUSED: $*"; exit 1; }
+# As in tools/deploy.sh (03.12.2026): git as root leaves no root-owned files in .git, and the fetch runs as the checkout's owner.
+export GIT_OPTIONAL_LOCKS=0
+fetch_main() {  # never asks anything: no password prompt, no new host key (BatchMode)
+  local owner run=(); owner=$(stat -c %U "$MAIN")
+  [ "$(id -u)" = 0 ] && [ "$owner" != root ] && run=(sudo -u "$owner")
+  timeout 60 "${run[@]}" env GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" git -C "$MAIN" fetch -q origin main </dev/null >/dev/null 2>&1
+}
 [ $# -eq 1 ] && [[ "$1" =~ ^[0-9]+$ ]] || refuse "usage: tools/deploy-front.sh <N, the deploy number>"
 self=$(cd "$(dirname "${BASH_SOURCE[0]}")" && git rev-parse --show-toplevel 2>/dev/null)
 here=$(git rev-parse --show-toplevel 2>/dev/null)
@@ -34,8 +41,8 @@ N="$1"
 # core 38 (21.11.2026): only what is on GitHub ships, so the deployed commit can always be found again
 if [ "${ALLOW_UNPUSHED:-}" = 1 ]; then
   echo "push check skipped: ALLOW_UNPUSHED=1 (main at $commit may not be on GitHub)"
-elif ! timeout 60 env GIT_TERMINAL_PROMPT=0 git fetch -q origin main </dev/null >/dev/null 2>&1; then
-  refuse "git fetch origin main failed (no network, or GitHub unreachable), so it is unknown whether main is pushed; ALLOW_UNPUSHED=1 deploys anyway"
+elif ! fetch_main; then
+  refuse "git fetch origin main failed (no network, GitHub unreachable, or no deploy key: try git fetch as $(stat -c %U "$MAIN")), so it is unknown whether main is pushed; ALLOW_UNPUSHED=1 deploys anyway"
 elif ! git merge-base --is-ancestor HEAD origin/main; then
   refuse "main at $commit is not pushed (origin/main is at $(git rev-parse --short origin/main)); git push first, or ALLOW_UNPUSHED=1"
 else
@@ -92,24 +99,34 @@ fetch(process.env.DOOR_URL + '/api/v1/session', { headers: { 'X-Front-Token': t,
   .catch((e) => console.log('CHECK FAILED: the core does not answer:', e.message));
 " </dev/null
 
-echo "== through Caddy (logger. resolved to this machine)"
-L=(--resolve logger.19hospitalroad.fyi:443:127.0.0.1)
-echo -n "/login -> "; curl -sk -m 10 -o /dev/null -w "%{http_code}\n" "${L[@]}" https://logger.19hospitalroad.fyi/login </dev/null
-echo -n "/login sees the door on and the core answering (must be 0 messages) -> "; curl -sk -m 10 "${L[@]}" https://logger.19hospitalroad.fyi/login </dev/null | grep -c 'data-problem=' || true
-echo -n "/ signed out -> "; curl -sk -m 10 -o /dev/null -w "%{http_code} %{redirect_url}\n" -H "Accept: text/html" "${L[@]}" https://logger.19hospitalroad.fyi/ </dev/null
-echo -n "sign-in from another origin (must be 403) -> "; curl -sk -m 10 -o /dev/null -w "%{http_code}\n" -X POST -H "Origin: https://example.com" -d "password=x&code=1" "${L[@]}" https://logger.19hospitalroad.fyi/login </dev/null
-echo -n "headers: "; curl -sk -m 10 -D - -o /dev/null "${L[@]}" https://logger.19hospitalroad.fyi/login </dev/null | grep -ciE "^(content-security-policy|x-frame-options|x-content-type-options|referrer-policy):" | sed 's/$/ of 4 security headers/'
+# 03.12.2026: the address is the front's own ORIGIN (compose.yaml, and on the VPS compose.override.yaml), called by its own DNS
+# with its real certificate (no -k, no --resolve). On the VPS logger. is a Tailscale address that Caddy serves directly.
+env_of() { docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2>/dev/null | sed -n "s/^$2=//p" | head -n 1; }
+O=$(env_of logger-front ORIGIN); O=${O:-https://logger.19hospitalroad.fyi}
+APP_HOST=$(env_of logger-core APP_HOST); APP_HOST=${APP_HOST:-app.19hospitalroad.fyi}  # the core's config.py default
+echo "== through Caddy ($O)"
+l=$(curl -s -m 10 -o /dev/null -w "%{http_code}" "$O/login" </dev/null)
+echo "/login -> $l"; [ "$l" = 200 ] || echo "CHECK FAILED: not 200"
+p=$(curl -s -m 10 "$O/login" </dev/null | grep -c 'data-problem=')
+echo "/login sees the door on and the core answering (must be 0 messages) -> $p"; [ "$p" = 0 ] || echo "CHECK FAILED: the sign-in shows a problem"
+echo -n "/ signed out -> "; curl -s -m 10 -o /dev/null -w "%{http_code} %{redirect_url}\n" -H "Accept: text/html" "$O/" </dev/null
+x=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -X POST -H "Origin: https://example.com" -d "password=x&code=1" "$O/login" </dev/null)
+echo "sign-in from another origin (must be 403) -> $x"; [ "$x" = 403 ] || echo "CHECK FAILED: not 403"
+h=$(curl -s -m 10 -D - -o /dev/null "$O/login" </dev/null | grep -ciE "^(content-security-policy|x-frame-options|x-content-type-options|referrer-policy):")
+echo "headers: $h of 4 security headers"; [ "$h" = 4 ] || echo "CHECK FAILED: not all 4"
 # signed out, the front sends every page it does not serve to its sign-in first (since deploy 123), signed in it is a 404:
 # either way the core's door never answers through logger.
-d=$(curl -sk -m 10 -o /dev/null -w "%{http_code} %{redirect_url}" "${L[@]}" https://logger.19hospitalroad.fyi/api/v1/session </dev/null)
+d=$(curl -s -m 10 -o /dev/null -w "%{http_code} %{redirect_url}" "$O/api/v1/session" </dev/null)
 echo "the door is not reachable through logger. (signed out: the sign-in, or 404) -> $d"
-[[ "$d" =~ ^(404\ |303\ https://logger\.19hospitalroad\.fyi/login(\?|$)) ]] || echo "CHECK FAILED: not the front's sign-in or 404"
+[[ "$d" =~ ^(404\ |303\ ${O//./\\.}/login(\?|$)) ]] || echo "CHECK FAILED: not the front's sign-in or 404"
 # the home-screen app and the nudges' service worker (deploy 112): served signed out, never the sign-in page
-m=$(curl -sk -m 10 -o /dev/null -w "%{http_code} %{content_type}" "${L[@]}" https://logger.19hospitalroad.fyi/manifest.webmanifest </dev/null)
+m=$(curl -s -m 10 -o /dev/null -w "%{http_code} %{content_type}" "$O/manifest.webmanifest" </dev/null)
 echo "/manifest.webmanifest signed out -> $m"; [[ "$m" =~ ^200\ application/manifest\+json ]] || echo "CHECK FAILED: not 200 with a manifest type"
-w=$(curl -sk -m 10 -o /dev/null -w "%{http_code} %{content_type}" "${L[@]}" https://logger.19hospitalroad.fyi/sw.js </dev/null)
+w=$(curl -s -m 10 -o /dev/null -w "%{http_code} %{content_type}" "$O/sw.js" </dev/null)
 echo "/sw.js signed out -> $w"; [[ "$w" =~ ^200\ (text|application)/javascript ]] || echo "CHECK FAILED: not 200 with a JavaScript type"
-echo -n "app. still answers -> "; curl -sk -m 10 -o /dev/null -w "%{http_code} %{redirect_url}\n" --resolve app.19hospitalroad.fyi:443:127.0.0.1 https://app.19hospitalroad.fyi/web/ </dev/null
+# the old web app has no address on the VPS (see tools/deploy.sh): 000 there means "not served here", not a failure
+a=$(curl -s -m 10 -o /dev/null -w "%{http_code} %{redirect_url}" "https://$APP_HOST/web/" </dev/null)
+[ "${a%% *}" = 000 ] && echo "the old web app: skipped, https://$APP_HOST does not answer from this server" || echo "$APP_HOST still answers -> $a"
 
 echo "== errors in the log since start"; docker logs --since 2m logger-front 2>&1 | grep -iE "error|exception" | head -n 10 || true; echo "(end of errors)"
 if [ "$unhealthy" = 1 ]; then

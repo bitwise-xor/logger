@@ -14,6 +14,15 @@
 # ships, and never two deploys at once. Each refusal says why and exits 1 before anything is touched.
 MAIN=/opt/stacks/logger
 refuse() { echo "DEPLOY REFUSED: $*"; exit 1; }
+# 03.12.2026 (VPS): the checkout belongs to its owner (gaurav) and the deploy runs as root (sudo, for Docker). Git as root must
+# leave no root-owned files in .git: git status does not rewrite the index (GIT_OPTIONAL_LOCKS=0), and the fetch from GitHub
+# runs as the checkout's owner, with the owner's read-only deploy key (the github-logger alias in the owner's ~/.ssh/config).
+export GIT_OPTIONAL_LOCKS=0
+fetch_main() {  # never asks anything: no password prompt, no new host key (BatchMode)
+  local owner run=(); owner=$(stat -c %U "$MAIN")
+  [ "$(id -u)" = 0 ] && [ "$owner" != root ] && run=(sudo -u "$owner")
+  timeout 60 "${run[@]}" env GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" git -C "$MAIN" fetch -q origin main </dev/null >/dev/null 2>&1
+}
 [ $# -eq 2 ] && [ -n "$2" ] || refuse "usage: tools/deploy.sh <N, the deploy number> <what, for the dump name>"
 [[ "$1" =~ ^[0-9]+$ ]] || refuse "N must be a number (got '$1')"
 self=$(cd "$(dirname "${BASH_SOURCE[0]}")" && git rev-parse --show-toplevel 2>/dev/null)
@@ -37,8 +46,8 @@ N="$1"; WHAT="$2"
 # core 38 (21.11.2026): only what is on GitHub ships, so the deployed commit can always be found again
 if [ "${ALLOW_UNPUSHED:-}" = 1 ]; then
   echo "push check skipped: ALLOW_UNPUSHED=1 (main at $(git rev-parse --short HEAD) may not be on GitHub)"
-elif ! timeout 60 env GIT_TERMINAL_PROMPT=0 git fetch -q origin main </dev/null >/dev/null 2>&1; then
-  refuse "git fetch origin main failed (no network, or GitHub unreachable), so it is unknown whether main is pushed; ALLOW_UNPUSHED=1 deploys anyway"
+elif ! fetch_main; then
+  refuse "git fetch origin main failed (no network, GitHub unreachable, or no deploy key: try git fetch as $(stat -c %U "$MAIN")), so it is unknown whether main is pushed; ALLOW_UNPUSHED=1 deploys anyway"
 elif ! git merge-base --is-ancestor HEAD origin/main; then
   refuse "main at $(git rev-parse --short HEAD) is not pushed (origin/main is at $(git rev-parse --short origin/main)); git push first, or ALLOW_UNPUSHED=1"
 else
@@ -73,7 +82,13 @@ for i in $(seq 1 40); do
 done
 unhealthy=0
 echo "container health: $s"; [ "$s" = healthy ] || { unhealthy=1; echo "CHECK FAILED: not healthy (the read-only checks follow, then exit 1)"; rollback; }
-echo -n "public /health: "; curl -s -m 15 https://logger-mcp.19hospitalroad.fyi/health </dev/null; echo
+# 03.12.2026: the addresses come from the running container (compose.yaml, and on the VPS compose.override.yaml), so the checks
+# call the names this server serves (.com on the VPS), by their own DNS and with their real certificates (no -k, no --resolve).
+env_of() { docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2>/dev/null | sed -n "s/^$2=//p" | head -n 1; }
+MCP_URL=$(env_of logger-core PUBLIC_URL); MCP_URL=${MCP_URL:-https://logger-mcp.19hospitalroad.fyi}
+APP_HOST=$(env_of logger-core APP_HOST); APP_HOST=${APP_HOST:-app.19hospitalroad.fyi}  # config.py's default
+ph=$(curl -s -m 15 -o /dev/null -w "%{http_code}" "$MCP_URL/health" </dev/null)
+echo "public $MCP_URL/health -> $ph"; [ "$ph" = 200 ] || echo "CHECK FAILED: not 200"
 echo "== files inside the container match the checkout"
 bad=0
 for f in $(cd core && find app migrations -type f ! -path '*/__pycache__/*' | sort); do
@@ -161,13 +176,20 @@ for name, f in checks.items():
         print("CHECK FAILED:", name); traceback.print_exc()
 EOF
 echo "== from outside (signed out)"
-H="Host: app.19hospitalroad.fyi"
-for p in /web/ /web/food /web/settings /web/nothing; do
-  echo -n "$p -> "; curl -sk -m 10 -o /dev/null -w "%{http_code} %{redirect_url}\n" --resolve app.19hospitalroad.fyi:443:127.0.0.1 "https://app.19hospitalroad.fyi$p" </dev/null
-done
-echo -n "POST /web/log without a session -> "; curl -sk -m 10 -o /dev/null -w "%{http_code}\n" -X POST -H "Origin: https://app.19hospitalroad.fyi" --resolve app.19hospitalroad.fyi:443:127.0.0.1 -d "text=x" https://app.19hospitalroad.fyi/web/log </dev/null
-echo -n "static manifest -> "; curl -sk -m 10 -o /dev/null -w "%{http_code} %{content_type}\n" --resolve app.19hospitalroad.fyi:443:127.0.0.1 https://app.19hospitalroad.fyi/web/static/manifest.webmanifest </dev/null
-echo -n "logger-mcp. host /web/login (must be 404) -> "; curl -s -m 10 -o /dev/null -w "%{http_code}\n" https://logger-mcp.19hospitalroad.fyi/web/login </dev/null
+A="https://$APP_HOST"
+# The old web app (/web/) answers only at APP_HOST. The VPS has no address for it (03.12.2026: the front at logger. replaced it),
+# so when the name does not answer at all (000) its checks are skipped, not failed.
+if [ "$(curl -s -m 10 -o /dev/null -w "%{http_code}" "$A/web/static/manifest.webmanifest" </dev/null)" = 000 ]; then
+  echo "the old web app: skipped, $A does not answer from this server"
+else
+  for p in /web/ /web/food /web/settings /web/nothing; do
+    echo -n "$p -> "; curl -s -m 10 -o /dev/null -w "%{http_code} %{redirect_url}\n" "$A$p" </dev/null
+  done
+  echo -n "POST /web/log without a session -> "; curl -s -m 10 -o /dev/null -w "%{http_code}\n" -X POST -H "Origin: $A" -d "text=x" "$A/web/log" </dev/null
+  echo -n "static manifest -> "; curl -s -m 10 -o /dev/null -w "%{http_code} %{content_type}\n" "$A/web/static/manifest.webmanifest" </dev/null
+fi
+w=$(curl -s -m 10 -o /dev/null -w "%{http_code}" "$MCP_URL/web/login" </dev/null)
+echo "${MCP_URL#https://} host /web/login (must be 404) -> $w"; [ "$w" = 404 ] || echo "CHECK FAILED: not 404"
 echo "== errors in the log since start"; docker logs --since 2m logger-core 2>&1 | grep -iE "error|traceback|exception" | head -n 10 || true; echo "(end of errors)"
 if [ "$unhealthy" = 1 ]; then
   echo "DEPLOY FAILED: logger-core is not healthy ($s); nothing was cleaned up"

@@ -34,6 +34,10 @@ Until 23.11.2026 this repo, its folder and its containers were called `logger-v2
   skips that), one at a time, with a deploy number not used before (core and front share the numbers; a used one is refused and the
   highest is shown). The core's deploy stops when the dump before it fails or is tiny; a container that is not healthy ends with the
   rollback commands and exit 1. The newest 20 dumps in `private-dumps/` stay.
-  On the VPS two things are not set up yet (03.12.2026, deploys 144 and 145): its checkout cannot reach GitHub (no key for
-  `github-logger`), so `main` comes from the dev copy as a git bundle and is deployed with `ALLOW_UNPUSHED=1`; and the scripts'
-  checks "from outside" and "through Caddy" still call the VM's `.fyi` names on 127.0.0.1 and print 000 there.
+  On the VPS the checkout belongs to `gaurav`: `git pull --ff-only` there as `gaurav` (no sudo), then `sudo tools/deploy.sh ...`
+  (Docker needs root). The scripts fetch from GitHub as the checkout's owner, with a read-only deploy key (`~/.ssh/github-logger`
+  and the `github-logger` alias in `gaurav`'s `~/.ssh/config`), and leave no root-owned files in `.git`. Their checks call the
+  addresses the running containers have (on the VPS the `.com` names from `compose.override.yaml`, which is not in git) by their
+  own DNS, with real certificates. The old web app (`app.`, `/web/`) has no address on the VPS, so its checks print "skipped".
+  The deploy key was added on 03.12.2026 (GitHub: Settings, Deploy keys, "netcup VPS (read-only)", no write access), so a pushed
+  `main` deploys without `ALLOW_UNPUSHED=1`.
