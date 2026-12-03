@@ -40,7 +40,7 @@
     else page.setAmount(id, x);
   }
 
-  const field = 'h-11 w-full rounded-lg border bg-panel px-3 text-[15px] text-text desktop:h-[38px]';
+  const field = 'h-11 w-full rounded-lg border bg-panel px-3 text-base text-text desktop:h-[38px] desktop:text-sm';
   const btn = 'min-h-11 cursor-pointer rounded-lg border border-line bg-panel px-3.5 text-text disabled:opacity-60 desktop:min-h-9 desktop:px-3';
   const primary = 'min-h-11 cursor-pointer rounded-lg border-0 bg-text px-[18px] font-medium text-bg disabled:opacity-45 desktop:min-h-9 desktop:px-4';
   const square = 'flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-line bg-panel p-0 text-lg text-text desktop:size-9 desktop:text-base';
