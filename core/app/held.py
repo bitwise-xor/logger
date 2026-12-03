@@ -3,8 +3,10 @@ reads it, and deleted in the transaction that saves what it said (logbook.read_h
 stays "not read yet": cron reads it again every 5 minutes for 2 hours (`docker exec logger-core python -m app.held`),
 then the phone is told once; the web app shows it on Today and Recent with Try again and Delete. A retry reads it with
 its original time. Kept until read or deleted (the owner's choice); a deleted one is removed for good a day later.
+The same job sends the to-dos that wait because Todoist was down (core item 43; before, every save tried them first).
 Only the kind of an error is stored, never the words outside this table."""
 import json
+import logging
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -14,6 +16,7 @@ AUTO_HOURS = 2  # automatic tries for this long after the message came in
 LEASE_MINUTES = 10  # a read that started longer ago than this was dropped (the container stopped): it may be taken again
 RETRY_EVERY_MINUTES = 4  # cron runs every 5 minutes; a try a moment ago by the web app is not repeated at once
 NEEDS_YOU = "needs you: "  # last_error of a message the logger read but would not save: no more automatic tries
+_LOG = logging.getLogger(__name__)
 
 
 def keep(cur, text: str, channel: str, key: Optional[str], now: datetime) -> int:
@@ -109,11 +112,26 @@ def purge(cur) -> int:
     return cur.rowcount
 
 
+def send_waiting_todos(now: datetime) -> int:
+    """To-dos that waited because Todoist was down, sent again (todos.retry); with Todoist still down they keep waiting.
+    -> how many went out. Its own transaction: a message being saved meanwhile never waits for Todoist (core item 43)."""
+    from . import logbook, todos
+    with connect() as c, c.cursor() as cur:
+        sent = todos.retry(cur, logbook.provider(), now)
+        if sent["sent"]:
+            logbook._audit(cur, "held", "todos_sent", {"sent": sent["sent"], "ai": logbook._ai(sent["usages"])}, "held")
+    return sent["sent"]
+
+
 def run(now=None) -> dict:
-    """The cron job: read again what is waiting (for AUTO_HOURS after it came in), then tell the phone once about what
-    is still not read after that."""
+    """The cron job: send the to-dos that wait for Todoist, read again what is waiting (for AUTO_HOURS after it came in),
+    then tell the phone once about what is still not read after that."""
     from . import logbook, nudges  # here: both import this module's neighbours, and cron needs them only now
     now = now or datetime.now(timezone.utc)
+    try:
+        send_waiting_todos(now)
+    except Exception as e:  # noqa: BLE001 - the kept messages are read all the same; the to-dos wait for the next run
+        _LOG.warning("waiting to-dos not sent: %s", type(e).__name__)
     with connect() as c:
         due = [r["id"] for r in c.execute(f"""SELECT id FROM private.incoming WHERE deleted_at IS NULL
                    AND received_at > %s - interval '{AUTO_HOURS} hours' AND coalesce(last_error, '') NOT LIKE %s

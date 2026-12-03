@@ -250,9 +250,8 @@ def _read_claimed(row: dict, background: bool, started: float) -> dict[str, Any]
                 return _not_claimed(hid, lost)
             if key:
                 cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (key,))
-            sent = todos.retry(cur, provider(), now)  # to-dos that waited because Todoist was down
             r = record.best(cur, preds, now)
-            out = _save(cur, text, now, r, usages + sent["usages"], len(preds) > 1, channel, prev, sent, tries, started)
+            out = _save(cur, text, now, r, usages, len(preds) > 1, channel, prev, tries, started)
             if background and out["outcome"] in ("rejected", "not_logged"):  # nothing was saved: keep the words for the owner
                 why = out.get("reason") or ("it reads as a question or a request, not an entry" if out["outcome"] == "not_logged" else "")
                 held.needs_you(cur, hid, why, tries)
@@ -304,9 +303,8 @@ def _process(cur, text: str, now: datetime, pred: Optional[dict] = None, channel
         return _private(cur, text, now, channel)
     started = time.monotonic()
     prev, meals = _context(cur, now)
-    sent = todos.retry(cur, provider(), now)  # to-dos that waited because Todoist was down
     r, usages, escalated = record.read(cur, provider(), text, now, prev, meals, pred=pred)
-    return _save(cur, text, now, r, usages + sent["usages"], escalated, channel, prev, sent, started=started)
+    return _save(cur, text, now, r, usages, escalated, channel, prev, started=started)
 
 
 def _private(cur, text: str, now: datetime, channel: str, tries: int = 0) -> dict:
@@ -332,9 +330,11 @@ def _private(cur, text: str, now: datetime, channel: str, tries: int = 0) -> dic
 
 
 def _save(cur, text: str, now: datetime, r: record.Reading, usages: list, escalated: bool, channel: str, prev: list,
-          sent: dict, tries: int = 0, started: Optional[float] = None) -> dict:
+          tries: int = 0, started: Optional[float] = None) -> dict:
     """Save one read message with everything that follows from it (to-dos, look-ups, changes) and its audit row.
-    started: when the work on it began (time.monotonic), so the audit row shows how long the message took ("secs")."""
+    started: when the work on it began (time.monotonic), so the audit row shows how long the message took ("secs").
+    To-dos that wait because Todoist was down are sent by the 5-minute job (held.run, core item 43), never here: a save
+    does not wait for Todoist to answer about an earlier message."""
     out = record.save(cur, r, text, channel, now)
     if r.pred.get("todos") and out.get("raw_id"):  # to-dos and shopping go to Todoist (v1's rules, in todos.py)
         t = todos.apply(cur, provider(), r.pred["todos"], out["raw_id"], now, text)
@@ -346,8 +346,6 @@ def _save(cur, text: str, now: datetime, r: record.Reading, usages: list, escala
         if out["outcome"] in ("kept", "needs_choice"):
             out["outcome"] = "partly_saved" if t["receipt"] and asked else "saved" if t["receipt"] else "needs_choice" if asked else out["outcome"]
     usages += lookup.offer(cur, provider(), out, text)  # a food nothing in the catalogue fits: USDA or Open Food Facts
-    if sent["receipt"] or sent["notes"]:
-        out["notes"] = out.get("notes", []) + sent["receipt"] + sent["notes"]
     if out["outcome"] == "needs_confirmation":  # v1's read-back: keep the reading, the user's yes saves it
         pid = "p" + secrets.token_hex(4)
         nap = cycle.NAP_HINT in out["read_back"]  # a wake-up that may be a nap: yes = a new day, nap = a nap (05.11.2026)

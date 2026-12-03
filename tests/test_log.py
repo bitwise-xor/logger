@@ -3,12 +3,13 @@ returns fixed parser answers, so these tests need no API key and show that the p
 import copy
 import json
 import re
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
 from starlette.testclient import TestClient
 
-from app import foodfacts, logbook, todos
+from app import foodfacts, held, logbook, todos
 from app.ai.provider import Usage
 from app.mcp_app import build_app
 from app.todoist import FakeTodoist
@@ -521,14 +522,34 @@ def test_a_generic_word_and_a_task(call, fake, todo):
     assert any(t["content"] == "Renew passport" and t["section_id"] == "l1" for t in todo.tasks.values())
 
 
-def test_items_wait_while_todoist_is_down_and_go_with_the_next_message(call, fake, todo):
+def test_items_wait_while_todoist_is_down_and_the_5_minute_job_sends_them(call, fake, todo):
     todo.down = True
     body = call("log", text="todo: buy milk, cola, potatoes")
     assert "waits" in body["message"] and n("SELECT count(*) AS n FROM todo_actions WHERE op = 'waiting'") == 3
     todo.down = False
     body = call("log", text="idea: a weekly food chart")
-    assert "Sent to Todoist now" in body["message"] and "Created: Potatoes" in body["message"]
+    assert "Sent to Todoist now" not in body["message"]  # a save no longer sends them (core item 43)
+    assert n("SELECT count(*) AS n FROM todo_actions WHERE op = 'waiting' AND undone_at IS NULL") == 3
+    assert held.send_waiting_todos(datetime.now(timezone.utc)) == 3
     assert n("SELECT count(*) AS n FROM todo_actions WHERE op = 'waiting' AND undone_at IS NULL") == 0
+    assert [e[2] for e in todo.log if e[0] == "add"] == ["Potatoes"]
+
+
+def test_a_save_does_not_wait_for_todoist_while_a_to_do_waits(call, fake, todo):
+    """Core item 43: with a to-do waiting and Todoist not answering, a save (a typed line, a tick, the water) used to try
+    Todoist first, inside its own transaction (15 s, 1.5 s and 15 s again for the real client)."""
+    todo.down = True
+    call("log", text="todo: buy milk, cola, potatoes")
+    real_up, asked = todo._up, []
+
+    def up():
+        asked.append(1)
+        real_up()
+    todo._up = up
+    body = call("log", text="idea: a weekly food chart")
+    assert body["outcome"] == "saved" and asked == []
+    assert held.send_waiting_todos(datetime.now(timezone.utc)) == 0 and asked  # the job tries, they keep waiting
+    assert n("SELECT count(*) AS n FROM todo_actions WHERE op = 'waiting' AND undone_at IS NULL") == 3
 
 
 def test_ticking_off_is_straight_away_and_undo_puts_it_back(call, fake, todo):

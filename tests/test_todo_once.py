@@ -5,10 +5,11 @@ in todo_sent (committed at once), so the retry takes it from there. A create who
 next try first looks for the task in Todoist (api/v1 documents no request id for POST /tasks)."""
 import io
 import urllib.error
+from datetime import datetime, timezone
 
 import pytest
 
-from app import logbook, maintenance, todoist, todos
+from app import held, logbook, maintenance, todoist, todos
 from app.todoist import TodoistAPI, TodoistError
 from conftest import owner_sql
 from test_log import ANSWERS, D, P, fake, off, todo  # noqa: F401 - fixtures reused
@@ -31,6 +32,11 @@ def fail_once(monkeypatch, module, name):
             raise RuntimeError("a later step failed")
         return real(*a, **k)
     monkeypatch.setattr(module, name, step)
+
+
+def send_waiting():
+    """The 5-minute job's step that sends the to-dos waiting for Todoist (core item 43: no save sends them any more)."""
+    return held.send_waiting_todos(datetime.now(timezone.utc))
 
 
 def kept_id():
@@ -87,16 +93,23 @@ def test_new_to_a_question_is_made_once_when_the_answer_fails_after_the_add(fake
     assert adds(todo) == ["Meat"] and [(a["op"], a["content"]) for a in owner_sql(ACTS)] == [("created", "Meat")]
 
 
-def test_a_waiting_item_is_made_once_when_the_save_that_sends_it_fails(fake, todo, monkeypatch):
+def test_a_waiting_item_is_made_once_when_the_job_that_sends_it_fails(fake, todo, monkeypatch):
     todo.down = True
     assert "waits" in logbook.log("todo: renew passport", "t4")["message"]
     todo.down = False
     owner_sql("UPDATE todo_actions SET payload = payload - 'once'")  # one kept before this change: its own row's key
-    fail_once(monkeypatch, logbook.lookup, "offer")
-    assert logbook.log("weight 90", "t5")["outcome"] == "held"  # the waiting item was sent, then the save failed
-    assert adds(todo) == ["Renew passport"]
-    out = logbook.read_held(kept_id())
-    assert out["outcome"] == "saved" and "Sent to Todoist now" in out["message"] and "Created: Renew passport (Paperwork)" in out["message"]
+    real, seen = logbook._audit, []
+
+    def audit(cur, tool, outcome, *a, **k):  # the job's audit row: after the add, in the same transaction
+        if outcome == "todos_sent" and not seen:
+            seen.append(1)
+            raise RuntimeError("a later step failed")
+        return real(cur, tool, outcome, *a, **k)
+    monkeypatch.setattr(logbook, "_audit", audit)
+    with pytest.raises(RuntimeError):
+        send_waiting()  # the waiting item was sent, then the job's transaction failed
+    assert adds(todo) == ["Renew passport"] and [a["op"] for a in owner_sql(ACTS)] == ["waiting"]
+    assert send_waiting() == 1  # the next run takes the task made before
     assert adds(todo) == ["Renew passport"]
     assert [(a["op"], a["undone"]) for a in owner_sql(ACTS)] == [("waiting", True), ("created", False)]
 
@@ -106,8 +119,7 @@ def test_an_add_whose_answer_was_lost_is_found_and_not_made_again(fake, todo):
     out = logbook.log("todo: renew passport", "t6")
     assert "'Renew passport' waits" in out["message"] and adds(todo) == ["Renew passport"]
     assert owner_sql("SELECT task->>'unsure' AS u FROM todo_sent")[0]["u"] == "true"
-    out = logbook.log("weight 90", "t7")  # the next message sends what waits: it finds the task first
-    assert "Created: Renew passport (Paperwork)" in out["message"] and adds(todo) == ["Renew passport"]
+    assert send_waiting() == 1 and adds(todo) == ["Renew passport"]  # the job sends what waits: it finds the task first
     assert [(a["op"], a["task_id"]) for a in owner_sql(ACTS)] == [("waiting", None), ("created", todo.log[0][1])]
     assert owner_sql("SELECT task->>'id' AS id FROM todo_sent")[0]["id"] == todo.log[0][1]
 
@@ -116,8 +128,7 @@ def test_an_add_whose_answer_was_lost_and_that_was_not_made_is_added_on_the_next
     todo.lost = 1
     logbook.log("todo: renew passport", "t8")
     todo.tasks.pop(todo.log[0][1])  # it never arrived after all
-    out = logbook.log("weight 90", "t9")
-    assert "Created: Renew passport (Paperwork)" in out["message"] and adds(todo) == ["Renew passport", "Renew passport"]
+    assert send_waiting() == 1 and adds(todo) == ["Renew passport", "Renew passport"]
     assert [t["content"] for t in todo.tasks.values()].count("Renew passport") == 1
 
 
@@ -128,7 +139,7 @@ def test_an_older_task_of_the_same_name_is_not_taken_for_a_lost_add(fake, todo):
     logbook.log("todo: renew passport", "t10")
     lost = todo.log[0][1]
     todo.tasks.pop(lost)
-    logbook.log("weight 90", "t11")
+    send_waiting()
     made = [a["task_id"] for a in owner_sql(ACTS) if a["op"] == "created"]
     assert made and made[0] not in ("old", lost) and "old" in todo.tasks  # the owner's own task is left alone
 

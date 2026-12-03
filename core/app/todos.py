@@ -3,7 +3,7 @@ Shopping, per item: an open item with that name means "already on your list"; ot
 90 days is unchecked; otherwise the item goes on the list in English, in the best section with a store label (a small
 AI call places it). Several close names become a question; a generic word ("fruits") is not added. Tasks go to the
 fitting section of Lists, unclear ones to the Inbox. Every action is stored in todo_actions, so undo can take it back;
-when Todoist is down, the item waits and is sent again with the next message.
+when Todoist is down, the item waits and the 5-minute job sends it again (held.run; core item 43: not inside a save).
 A task is made once (core item 33, 21.11.2026): each create has a key (`once`) that is the same on every retry of the same
 request, and the task Todoist made for it is kept in todo_sent, committed at once, so a retry of a save that failed after
 the add takes it from there instead of adding it again."""
@@ -241,7 +241,7 @@ def apply(cur, provider: Provider, items: list[dict], raw_id: int, now: datetime
         except (TodoistError, ProviderError) as e:  # Todoist, or the AI that places a new item, did not answer (core item 32)
             _record(cur, f"r{raw_id}", raw_id, "waiting", it["item"], payload={**it, "text": text, "once": once})
             why = e if isinstance(e, TodoistError) else "The AI service did not answer"
-            out["notes"].append(f"{why}: '{it['item']}' waits and is sent again with your next message")
+            out["notes"].append(f"{why}: '{it['item']}' waits and is sent by itself within minutes once it can be")
     return out
 
 
@@ -287,8 +287,9 @@ def answer(cur, provider: Provider, p: dict, reply: str, now: datetime) -> dict:
 
 
 def retry(cur, provider: Provider, now: datetime) -> dict:
-    """Items that waited because Todoist was down, sent again (up to 3 days)."""
-    out = {"receipt": [], "notes": [], "ask": [], "usages": []}
+    """Items that waited because Todoist was down, sent again (up to 3 days). Run by the 5-minute job (held.run), never inside
+    a save (core item 43): with Todoist not answering, each try waits for it. sent: how many waiting rows went out."""
+    out = {"receipt": [], "notes": [], "ask": [], "usages": [], "sent": 0}
     cur.execute("""SELECT * FROM todo_actions WHERE op = 'waiting' AND undone_at IS NULL AND at > %s - interval '3 days'
                    ORDER BY id FOR UPDATE SKIP LOCKED""", (now,))
     for a in cur.fetchall():
@@ -299,6 +300,7 @@ def retry(cur, provider: Provider, now: datetime) -> dict:
         except (TodoistError, ProviderError):
             break  # Todoist or the AI still down: they keep waiting, and the message being saved is saved (core item 32)
         cur.execute("UPDATE todo_actions SET undone_at = now(), place = 'sent later' WHERE id = %s", (a["id"],))
+        out["sent"] += 1
     if out["receipt"]:
         out["receipt"] = ["Sent to Todoist now (from an earlier message):"] + out["receipt"]
     return out
