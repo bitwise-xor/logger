@@ -11,7 +11,6 @@
   import HomeCard from '#lib/components/today/HomeCard.svelte';
   import NeedsCard from '#lib/components/today/NeedsCard.svelte';
   import ProblemCard from '#lib/components/ProblemCard.svelte';
-  import { Button } from '#lib/components/ui/button/index.js';
   import LogBox from '#lib/components/today/LogBox.svelte';
   import { todayFields } from '#lib/coach.js';
   import { pollWhileWorking } from '#lib/coachpoll.svelte.js';
@@ -65,12 +64,10 @@
     <h1 class="m-0 text-[26px] leading-[1.1] font-semibold tracking-tight desktop:text-[30px]" data-today-title>{day?.past ? daysAgo(day) : 'Today'}</h1>
     <span class="text-[13px] text-muted" data-header>{day ? headerLine(day) : dayLine(new Date())}</span>
   </div>
-  <!-- hidden in the compact view (the hub's frame, static/theme.js): signing out there would leave the frame on a sign-in it may not show -->
+  <!-- hidden in the compact view (the hub's frame, static/theme.js). Sign out is on More only (web 82, 03.12.2026): beside the theme
+       button on the most used page one stray tap meant the password and the authenticator code again. -->
   <div class="contents" data-chrome>
     <ThemeButton />
-    <form method="POST" action="/signout" class="m-0">
-      <Button type="submit" variant="outline">Sign out</Button>
-    </form>
   </div>
 </header>
 

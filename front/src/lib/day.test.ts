@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   chipNames,
+  clockStart,
   freshRefs,
   habitsDone,
   headerLine,
@@ -258,6 +259,33 @@ describe('the Health card', () => {
     wake.ref = null;
     wake.at = null;
     expect(healthLines(d).find((h) => h.row === 'wake')).toMatchObject({ value: '–', sub: 'last 05:40' });
+  });
+});
+
+describe('Woke up and Bed open filled in (web 77)', () => {
+  const row = (d: Day, r: 'wake' | 'bed') => d.health.find((h) => h.row === r)!;
+  const empty = (d: Day, r: 'wake' | 'bed') => Object.assign(row(d, r), { ref: null, at: null });
+  const now = new Date(T('16:10'));
+
+  it('shows the time logged, which the field corrects', () => {
+    expect(clockStart(SAMPLE, row(SAMPLE, 'wake'), now)).toEqual({ time: '05:40', from: null });
+    expect(clockStart(SAMPLE, row(SAMPLE, 'bed'), now)).toEqual({ time: '22:20', from: null });
+  });
+  it("starts an empty Woke up at the watch's wake-up when the door has one", () => {
+    const d = copy();
+    d.header.watch_wake_at = T('06:05');
+    expect(clockStart(d, empty(d, 'wake'), now)).toEqual({ time: '06:05', from: 'watch' });
+  });
+  it('starts an empty Woke up at the time now without the watch', () => {
+    const d = copy();
+    d.header.watch_wake_at = null;
+    expect(clockStart(d, empty(d, 'wake'), now)).toEqual({ time: '16:10', from: 'now' });
+  });
+  it('leaves an empty Bed empty, also for the next sleep (it has a Now button)', () => {
+    const d = copy();
+    d.header.next_sleep = true;
+    d.header.watch_wake_at = T('06:05');
+    expect(clockStart(d, empty(d, 'bed'), now)).toEqual({ time: '', from: null });
   });
 });
 

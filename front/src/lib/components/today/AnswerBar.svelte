@@ -8,14 +8,37 @@
 </script>
 
 <!-- A save's answer (the mockup's Undo bar): its head, drawn as a warning when the tone says so; a read-back to confirm; Undo for
-     15 minutes. On phones just above the logging box (it is drawn inside LogBox.svelte) or, on the Food day, above the tab bar;
-     at the bottom right on the PC. -->
+     15 minutes, after 10 seconds (and on another page, after a reload) as a small "Undo" at the right with its × (web 81,
+     src/lib/undobar.ts). On phones just above the logging box (it is drawn inside LogBox.svelte) or, on the Food day, above the tab
+     bar; at the bottom right on the PC. -->
 <div
   role="status"
   aria-live="polite"
-  class="pointer-events-none flex justify-center empty:hidden desktop:fixed desktop:right-6 desktop:bottom-6 desktop:z-20 desktop:w-[440px]"
+  class="pointer-events-none flex {bar?.small ? 'justify-end' : 'justify-center'} empty:hidden desktop:fixed desktop:right-6 desktop:bottom-6 desktop:z-20 desktop:w-[440px]"
 >
-  {#if bar}
+  {#if bar?.small && bar.undo}
+    <div class="pointer-events-auto flex items-center rounded-full bg-text pl-1 text-bg shadow-lg" data-bar={bar.tone} data-bar-small>
+      <span class="sr-only" data-bar-head>{bar.head}</span>
+      <button
+        type="button"
+        class="min-h-11 cursor-pointer rounded-full border-0 bg-transparent px-3.5 font-medium whitespace-nowrap text-bg disabled:opacity-60 desktop:min-h-10"
+        title="Undo: {bar.head}"
+        disabled={today.busy.undo}
+        onclick={() => today.undo()}
+        data-bar-undo>Undo</button
+      >
+      <button
+        type="button"
+        aria-label="Close"
+        class="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-bg/70 desktop:size-10"
+        onclick={() => today.closeBar()}
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+          ><path d="M6 6l12 12M18 6L6 18"></path></svg
+        >
+      </button>
+    </div>
+  {:else if bar}
     {#key bar.id}
       <div
         class="pointer-events-auto flex w-full flex-col gap-1 rounded-lg py-1 pr-1 pl-3 shadow-lg {bar.tone === 'warning'
@@ -25,13 +48,14 @@
         data-holds-reload={bar.confirm ? '' : undefined}
       >
         <div class="flex min-h-11 items-center gap-2.5 desktop:min-h-10">
-          <span class="min-w-0 flex-1 truncate font-medium {bar.tone === 'warning' ? 'text-amber' : ''}" data-bar-head>{bar.head}</span>
+          <span class="line-clamp-2 min-w-0 flex-1 py-1 font-medium break-words {bar.tone === 'warning' ? 'text-amber' : ''}" data-bar-head>{bar.head}</span>
           {#if bar.undo}
             <button
               type="button"
               class="{btn} border border-muted bg-transparent text-bg"
               disabled={today.busy.undo}
-              onclick={() => today.undo()}>Undo</button
+              onclick={() => today.undo()}
+              data-bar-undo>Undo</button
             >
           {/if}
           <button

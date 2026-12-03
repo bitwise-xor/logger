@@ -1,6 +1,7 @@
 /**
  * Saving in place, the part every page shares (step C, deploy 80; shared with the Food day since step E, deploy 84): which taps
- * are on their way (`busy`), and the answer bar (the save's head and tone, its read-back to confirm, and Undo for 15 minutes).
+ * are on their way (`busy`), and the answer bar (the save's head and tone, its read-back to confirm, and Undo for 15 minutes: after
+ * 10 seconds as a small "Undo", src/lib/undobar.ts).
  * Each tap is a form posted to the page's form action by the Saver (src/lib/saver.ts); the page's own class (Today in
  * today.svelte.ts, FoodPage in foodday.svelte.ts) puts the answer's fresh day on screen (`take`).
  */
@@ -10,6 +11,7 @@ import type { SaveAnswer, Undo } from './day.js';
 import { foodList } from './foodlist.js';
 import { Saver, type FieldValues, type Sent } from './saver.js';
 import { loginHref } from './next.js';
+import { barNext, closedUndo, undoOnLoad } from './undobar.js';
 
 export interface Bar {
   id: number;
@@ -23,10 +25,9 @@ export interface Bar {
   confirm: null | { readBack: string; label: string; noLabel: string; action: string; fields: FieldValues };
   /** A link under the lines: "Open the full app" when the door is off (step F). */
   link?: string | null;
+  /** Shown as the small "Undo" only (web 81): 10 seconds after the save, or the session's Undo after a load. */
+  small?: boolean;
 }
-
-/** How long a plain "saved" line stays (an Undo, a warning or a question stays until closed or over). */
-const QUIET_MS = 6000;
 
 export abstract class Answers {
   bar = $state<Bar | null>(null);
@@ -94,10 +95,14 @@ export abstract class Answers {
     this.handle(await this.saver.send<SaveAnswer>(kept.action, kept.fields), kept.action, kept.fields);
   }
 
-  /** The session's Undo after a load (a reload, another day): the bar with Undo while it lasts. */
+  /**
+   * The session's Undo after a load (a reload, another page or day, a read of the same page): the small "Undo" while it lasts, unless
+   * it was closed in this tab; a bar that shows it already stays as it is (web 81).
+   */
   protected loadUndo(undo: Undo | null) {
     this.undoToken = undo?.token ?? null;
-    if (undo && Date.parse(undo.expires_at) > Date.now()) this.show({ tone: 'ok', head: undo.head, lines: [], undo, confirm: null });
+    if (undo && undoOnLoad(undo, this.bar?.undo?.token ?? null, closedUndo.token, Date.now()) === 'small')
+      this.show({ tone: 'ok', head: undo.head, lines: [], undo, confirm: null, small: true });
   }
 
   /** A form's submit: the tap goes to the form action, the page stays. `id` marks the tapped thing as busy. */
@@ -132,7 +137,14 @@ export abstract class Answers {
     }
   }
 
+  /** The bar's × (and a read-back's No): an Undo closed stays closed in this tab (web 81). */
   closeBar() {
+    const token = this.bar?.undo?.token;
+    if (token) closedUndo.close(token);
+    this.#hide();
+  }
+
+  #hide() {
     clearTimeout(this.#timer);
     this.bar = null;
   }
@@ -143,6 +155,14 @@ export abstract class Answers {
     if (!c) return;
     const { key: _old, ...fields } = c.fields;
     await this.tap(c.action, `confirm:${c.action}`, { ...fields, ...this.yes(c) });
+  }
+
+  /**
+   * "Shown first, then Yes": the question in the answer bar; Yes sends the tap, No closes it (Settings since deploy 111; a meal
+   * note's Remove and one device's sign-out since web 82).
+   */
+  ask(head: string, yes: string, action: string, fields: FieldValues = {}) {
+    this.show({ tone: 'warning', head, lines: [], undo: null, confirm: { readBack: '', label: yes, noLabel: 'No', action, fields } });
   }
 
   /** The read-back's "No": nothing is sent, the bar closes (Library's look-up answers its question "no", deploy 105). */
@@ -169,7 +189,7 @@ export abstract class Answers {
     foodList.saved(action); // the box's food suggestions are read again when this save can change them (web 75)
     this.take(a, action, fields);
     if (a.outcome === 'rejected' && this.inlineRefusal(action)) {
-      this.closeBar();
+      this.#hide();
       return a;
     }
     // The Undo button only for the save that made this Undo: an older one would undo something else than the line says.
@@ -193,12 +213,24 @@ export abstract class Answers {
     clearTimeout(this.#timer);
     const id = ++this.#bars;
     this.bar = { id, ...b };
-    if (typeof window === 'undefined') return; // no timers on the server
-    const until = b.undo ? Date.parse(b.undo.expires_at) - Date.now() : b.tone === 'ok' && !b.confirm && !b.lines.length ? QUIET_MS : 0;
-    if (until > 0) {
-      this.#timer = setTimeout(() => {
-        if (this.bar?.id === id) this.bar = null;
-      }, Math.min(until, 2 ** 31 - 1));
-    }
+    this.#next(id);
+  }
+
+  /** The bar's next step (src/lib/undobar.ts): a plain line goes, a bar with Undo shrinks to the small "Undo", the small one goes. */
+  #next(id: number) {
+    if (typeof window === 'undefined' || !this.bar) return; // no timers on the server
+    const next = barNext(this.bar, Date.now());
+    if (!next) return;
+    this.#timer = setTimeout(
+      () => {
+        if (this.bar?.id !== id) return;
+        if (next.then === 'close') this.bar = null;
+        else {
+          this.bar = { ...this.bar, small: true };
+          this.#next(id);
+        }
+      },
+      Math.min(next.ms, 2 ** 31 - 1),
+    );
   }
 }

@@ -785,7 +785,13 @@ async function checkFoodSpace(page, name, theme) {
   assert.equal(await page.locator('[data-note-form="1"]').count(), 0, 'the field closed');
   await page.locator(`[data-meal-note="${note2.meal}"]`).click();
   assert.equal(await page.locator(`[data-note-form="${note2.meal}"] input[name=note]`).inputValue(), note2.note, 'the field starts with the note');
+  // Remove is asked first since web 82 (it has no Undo): No keeps the note, Yes removes it
   await page.locator(`[data-note-form="${note2.meal}"]`).getByRole('button', { name: 'Remove' }).click();
+  assert.equal(await text(head), 'Remove the note on this meal?', 'meal note: Remove asks first');
+  await page.locator('[data-bar-no]').click();
+  assert.equal(await page.locator(`[data-note-form="${note2.meal}"] input[name=note]`).inputValue(), note2.note, 'No keeps the note');
+  await page.locator(`[data-note-form="${note2.meal}"]`).getByRole('button', { name: 'Remove' }).click();
+  await page.locator('[data-bar-yes]').click();
   await page.locator(`[data-note-open="${note2.meal}"]`).waitFor();
   assert.equal(await text(head), 'Meal note removed.', 'meal note removed: the head');
   await checkWidth(page, 'food, meal notes');
@@ -1344,8 +1350,8 @@ async function checkProblems(page, name, theme) {
   await page.locator('[data-tile]').first().waitFor();
   assert.equal(await card.count(), 0, 'up again: no message');
 
-  // the sign-in page: the door off and the core down, before typing and at the sign-in
-  await page.goto(`${base}/`);
+  // the sign-in page: the door off and the core down, before typing and at the sign-in (Sign out is on More since web 82)
+  await page.goto(`${base}/more`);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('button', { name: 'Sign in' }).waitFor();
   await standinPost('/standin/door-off');
@@ -1377,7 +1383,7 @@ async function checkProblems(page, name, theme) {
   assert.ok(page.url().endsWith(`/food?day=${foodBefore.day}`), `back on the page you were on (${page.url()})`);
   for (const r of foodBefore.rows) await page.locator(`[data-row="${r.ref}"]`).waitFor();
   // and a "next" to another site is not followed (the Food day is the Food space since 21.11.2026: no "‹ Today" link)
-  await page.goto(`${base}/`);
+  await page.goto(`${base}/more`);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.goto(`${base}/login?next=${encodeURIComponent('//example.com/')}`);
   await signIn(page);
@@ -5492,7 +5498,7 @@ async function checkMoreHome(page, name, theme) {
   // the dashed "Settings and the rest" box is gone, and since deploy 111 the footer line too
   assert.equal(await page.locator('[data-rest]').count(), 0, 'no dashed box');
   assert.equal(await page.getByText('Settings and the rest are').count(), 0, 'no footer line');
-  // Sign out: the form Today's header has
+  // Sign out: here only since web 82 (it left Today's header)
   const so = page.locator('form[action="/signout"] button');
   assert.equal(await so.count(), 1);
   assert.equal(await text(so), 'Sign out');
@@ -6579,7 +6585,13 @@ async function checkSettings(page, name, theme) {
   assert.equal(await page.locator('[data-watch-link]').getAttribute('href'), '/gym/activity');
   await shot('devices');
   const appDev = V.devices.find((d) => d.address === 'app').id;
+  // one device is asked first since web 82: No signs nobody out, Yes signs it out
   await page.locator(`[data-device="${appDev}"] [data-signout]`).click();
+  assert.equal(await text(page.locator('[data-bar-head]')), `Sign out ${V.devices.find((d) => d.id === appDev).name}?`);
+  await page.locator('[data-bar-no]').click();
+  assert.equal((await devs()).length, V.devices.length, 'No signs nobody out');
+  await page.locator(`[data-device="${appDev}"] [data-signout]`).click();
+  await page.locator('[data-bar-yes]').click();
   await headIs(SETTINGS.saves.device.head);
   await page.locator(`[data-device="${appDev}"]`).waitFor({ state: 'detached' });
   await page.locator('[data-others]').click();

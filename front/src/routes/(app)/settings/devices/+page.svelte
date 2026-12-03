@@ -12,12 +12,14 @@
   let { data }: PageProps = $props();
 
   // Settings > Devices (deploy 111): every signed-in device, here (logger.) and at app., last used first, with its address; this
-  // device has a "this device" pill and no button (Sign out on More ends it), any other one "Sign out". "Sign out all others" (only
-  // when there are others) is asked first in the answer bar. The quiet Watch card leads to the Gym's Activity.
+  // device has a "this device" pill and no button (Sign out on More ends it), any other one "Sign out". It and "Sign out all
+  // others" (only when there are others) are asked first in the answer bar. The quiet Watch card leads to the Gym's Activity.
   const page = untrack(() => new SettingsPage<SettingsDevices>('devices', data.read, '/settings/devices'));
   $effect.pre(() => page.load(data.read));
   const d = $derived(page.read);
   const others = () => page.ask('Sign out every other device, here and at app.?', 'Yes, sign out', 'settings_others');
+  // One other device is asked first too (web 82, 03.12.2026): it was signed out by one tap, with no Undo.
+  const signOut = (x: { id: string; name: string }) => page.ask(`Sign out ${x.name}?`, 'Yes, sign out', 'settings_device', { id: x.id });
 </script>
 
 <svelte:head><title>Devices · Settings · Logger</title></svelte:head>
@@ -41,7 +43,7 @@
             <span class="num text-xs text-muted" data-line>{deviceLine(x)}</span>
             {#if !x.current}
               <div class="pt-1">
-                <button type="button" class={S.plain} disabled={!!page.busy[`device:${x.id}`]} onclick={() => void page.tap('settings_device', `device:${x.id}`, { id: x.id })} data-signout
+                <button type="button" class={S.plain} disabled={!!page.busy['confirm:settings_device']} onclick={() => signOut(x)} data-signout
                   >Sign out</button
                 >
               </div>
