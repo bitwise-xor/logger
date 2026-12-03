@@ -690,7 +690,7 @@ def _insert_food(cur, raw_id: int, prep: dict, out: list[str], notes: list[str])
                                   created_by, is_drink)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'claude',%s) RETURNING id""",
             (v["name"], [], nf.basis, nf.kcal, nf.protein, nf.fat, nf.sat_fat, nf.carbs, nf.fibre, nf.sugar_total, nf.sugar_added,
-             nf.sodium_mg, nf.caffeine_mg, None, nf.source, nf.source_note, date.today(), nf.state, review,
+             nf.sodium_mg, nf.caffeine_mg, None, nf.source, nf.source_note, datetime.now(BERLIN).date(), nf.state, review,
              "estimate added from chat; check when convenient" if review else None, bool(v.get("drink"))))
         v["id"] = cur.fetchone()["id"]
         unknown = [_NUT_LABEL[c] for c in _NUT if getattr(nf, c) is None]

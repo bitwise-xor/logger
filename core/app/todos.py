@@ -23,6 +23,7 @@ from .ai.provider import Provider, ProviderError, Usage
 from .db import connect
 from .todoist import Todoist, TodoistAPI, TodoistError
 from .v1_food import _sing
+from .when import BERLIN
 
 # v1's ids (chat instructions, section 7); they belong to the owner's Todoist account.
 SHOPPING, LISTS, INBOX = "6gfMhf7M79qmgRJ5", "6hjQ62fhxpmGj2rH", "6gfMc8H3vr6qQ5H8"
@@ -52,7 +53,7 @@ def _cached(key, fetch):
         return hit[1]
     value = fetch()
     _cache[key] = (time.monotonic(), value)
-    _last[key] = (datetime.now(), value)
+    _last[key] = (datetime.now(BERLIN), value)  # shown as "the list as of hh:mm" (ideaspage): Berlin's clock, not the container's UTC
     return value
 
 
