@@ -1,7 +1,7 @@
 # The new front end (`logger.`)
 
 A trial of Logger in the hub's look (SvelteKit, Svelte 5, Tailwind 4, shadcn-svelte neutral, the hub's tokens and Geist), at
-`https://logger.19hospitalroad.fyi`, on the same live data as the web app at `app.`, which stays complete. Planned in the plan
+`https://logger.19hospitalroad.com`, on the same live data as the web app at `app.`, which stays complete. Planned in the plan
 doc's Current tab, "Plan: the SvelteKit front end (16.11.2026)", in six steps (planned as deploys 78 to 83; they became 78 to
 85 with two fixes at the owner's word). Step A (deploy 78): this
 skeleton, the sign-in and an empty Today. Step B (deploy 79): Today read-only from `GET /api/v1/day`, all its cards. Step C
@@ -430,7 +430,7 @@ Browser -> Caddy (`logger.`, home network and tailnet only; never in the Cloudfl
   `html.compact` before the first paint, and `src/app.css` hides the places (tab bar, rail) and every `[data-chrome]` part (Today's
   theme button and Sign out); the logging box and the answer bars move down to where the tab bar was (`--places-bar`). It is kept
   for the tab in sessionStorage and used again only inside a frame, so links and reloads in the frame stay compact; `?compact=0`
-  ends it. Same data, same actions. The hub frames `https://logger.19hospitalroad.fyi/?compact=1`. The cookies are unchanged: the
+  ends it. Same data, same actions. The hub frames `https://logger.19hospitalroad.com/?compact=1`. The cookies are unchanged: the
   hub and `logger.` are one site, so the strict session cookie goes with the frame's requests. `SHOOT_ONLY=compact` runs its checks.
 - **The Food space** (21.11.2026): Food is the first Space (`SPACES`, the rail and More; `placeOf` files `/food` and everything under it
   there, so the More tab is lit on phones), with the tabs Day · Nutrients · Notes (`FOOD_TABS`, `components/food/FoodHeader.svelte`

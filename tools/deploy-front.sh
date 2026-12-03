@@ -102,8 +102,8 @@ fetch(process.env.DOOR_URL + '/api/v1/session', { headers: { 'X-Front-Token': t,
 # 03.12.2026: the address is the front's own ORIGIN (compose.yaml, and on the VPS compose.override.yaml), called by its own DNS
 # with its real certificate (no -k, no --resolve). On the VPS logger. is a Tailscale address that Caddy serves directly.
 env_of() { docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2>/dev/null | sed -n "s/^$2=//p" | head -n 1; }
-O=$(env_of logger-front ORIGIN); O=${O:-https://logger.19hospitalroad.fyi}
-APP_HOST=$(env_of logger-core APP_HOST); APP_HOST=${APP_HOST:-app.19hospitalroad.fyi}  # the core's config.py default
+O=$(env_of logger-front ORIGIN); O=${O:-https://logger.19hospitalroad.com}
+APP_HOST=$(env_of logger-core APP_HOST); APP_HOST=${APP_HOST:-app.19hospitalroad.com}  # the core's config.py default
 echo "== through Caddy ($O)"
 l=$(curl -s -m 10 -o /dev/null -w "%{http_code}" "$O/login" </dev/null)
 echo "/login -> $l"; [ "$l" = 200 ] || echo "CHECK FAILED: not 200"

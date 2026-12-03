@@ -85,8 +85,8 @@ echo "container health: $s"; [ "$s" = healthy ] || { unhealthy=1; echo "CHECK FA
 # 03.12.2026: the addresses come from the running container (compose.yaml, and on the VPS compose.override.yaml), so the checks
 # call the names this server serves (.com on the VPS), by their own DNS and with their real certificates (no -k, no --resolve).
 env_of() { docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2>/dev/null | sed -n "s/^$2=//p" | head -n 1; }
-MCP_URL=$(env_of logger-core PUBLIC_URL); MCP_URL=${MCP_URL:-https://logger-mcp.19hospitalroad.fyi}
-APP_HOST=$(env_of logger-core APP_HOST); APP_HOST=${APP_HOST:-app.19hospitalroad.fyi}  # config.py's default
+MCP_URL=$(env_of logger-core PUBLIC_URL); MCP_URL=${MCP_URL:-https://logger-mcp.19hospitalroad.com}
+APP_HOST=$(env_of logger-core APP_HOST); APP_HOST=${APP_HOST:-app.19hospitalroad.com}  # config.py's default
 ph=$(curl -s -m 15 -o /dev/null -w "%{http_code}" "$MCP_URL/health" </dev/null)
 echo "public $MCP_URL/health -> $ph"; [ "$ph" = 200 ] || echo "CHECK FAILED: not 200"
 echo "== files inside the container match the checkout"
