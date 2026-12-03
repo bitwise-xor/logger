@@ -106,6 +106,43 @@ describe('the saver', () => {
     expect(await second).toMatchObject({ kind: 'answer', answer: { head: 'two' } });
   });
 
+  it('never drops a problem for a newer answer: an older tap that was not saved is said (web 76)', async () => {
+    const n = fakeNet();
+    const s = new Saver({ ...n, storage: null });
+    const first = s.send('habit', { name: 'meds', action: 'tick' });
+    const second = s.send('habit', { name: 'walk', action: 'tick' });
+    await tick();
+    n.calls[1]!.answer(ok('Walk ticked.'));
+    expect(await second).toMatchObject({ kind: 'answer' });
+    n.calls[0]!.answer({ type: 'failure', status: 400, data: { message: 'No such habit.' } });
+    expect(await first).toEqual({ kind: 'problem', message: 'No such habit.', link: null });
+    // the network failing for the older one: said too (it may have been saved)
+    const third = s.send('water', {});
+    const fourth = s.send('water', {});
+    await tick();
+    n.calls[3]!.answer(ok('Water saved.'));
+    await fourth;
+    const failing = new Saver({ fetch: () => Promise.reject(new Error('dropped')), deserialize: n.deserialize, storage: null });
+    const a = failing.send('water', {});
+    const b = failing.send('water', {});
+    expect((await b).kind).toBe('problem');
+    expect((await a).kind).toBe('problem');
+    n.calls[2]!.answer({ type: 'error', error: 'boom' });
+    expect(await third).toMatchObject({ kind: 'problem' });
+  });
+
+  it('a problem brings no day: an older answer after a newer problem still counts', async () => {
+    const n = fakeNet();
+    const s = new Saver({ ...n, storage: null });
+    const first = s.send('water', {});
+    const second = s.send('water', {});
+    await tick();
+    n.calls[1]!.answer({ type: 'failure', status: 400, data: { message: 'Refused.' } });
+    expect(await second).toMatchObject({ kind: 'problem' });
+    n.calls[0]!.answer(ok('Water saved.'));
+    expect(await first).toEqual({ kind: 'answer', answer: { head: 'Water saved.' } });
+  });
+
   it('says what went wrong, and that nothing was saved when the network fails', async () => {
     const n = fakeNet();
     const s = new Saver({ ...n, storage: null });
