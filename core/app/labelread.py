@@ -6,7 +6,7 @@ nutrition table often do not fit on one photo); app.'s own route sends one, the 
 from typing import Optional
 
 from . import logbook
-from .ai.provider import ProviderError
+from .ai.provider import ProviderError, live
 from .db import connect
 
 MODEL = "claude-sonnet-5-5"  # reading small print in a photo: the stronger model (a few tenths of a cent per photo)
@@ -30,6 +30,7 @@ readable: false when no nutrition table can be read (blurred, cut off, not a lab
 note: one short sentence for anything the owner should check (a conversion, a hard-to-read number), else null."""
 
 
+@live()  # the owner waits with the scanner open (core item 51)
 def read(images: list[tuple[str, bytes]]) -> dict:
     """images: one to three photos of one package, each (media type, bytes), read together in one AI call.
     -> {"ok": True, "values": {...per 100...}, "name", "brand", "basis", "note"} or {"ok": False, "reason"}."""

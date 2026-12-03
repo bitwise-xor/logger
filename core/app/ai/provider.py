@@ -1,6 +1,7 @@
 """AI providers behind one small interface, so the parser can move to another API or a local model."""
 import base64
 import contextvars
+import functools
 import json
 import time
 from dataclasses import dataclass
@@ -42,9 +43,31 @@ def kind(e: BaseException) -> str:
 # private.incoming whatever happens, so each AI call gets 20 s and one retry (about 40 s at worst instead of about
 # 3 minutes); then the message shows "not read yet" and cron reads it again with the full wait. Measured on the live
 # app: a read takes about 2 s, a whole message at most 7.5 s. Set by logbook.read_held.
+# Since core item 51 (03.12.2026) every call a person waits for is live, whichever door it came through: a save, an answer
+# (a change command, a to-do's placing, a food look-up offer inside it), a food look-up and a label photo (the entry points in
+# logbook.py and labelread.py carry @live). A lab report is LONG: its answer can be long (up to 16,000 tokens), so it keeps
+# one try of the full 60 s and drops the two retries (1 minute at worst instead of 3; the front gives up at 60 s anyway).
+# The background jobs keep the full wait: the default is False, cron's held.run reads with background=True, and the
+# coaching runs in a thread of its own, which starts with the default.
 LIVE = contextvars.ContextVar("live_read", default=False)
 LIVE_TIMEOUT = 20.0
 LIVE_RETRIES = 1
+LONG = "long"  # LIVE's value for a live call with a long answer
+LONG_RETRIES = 0
+
+
+def live(long: bool = False):
+    """Decorator: the function's AI calls are live (the short wait above), or LONG for a lab report; reset afterwards."""
+    def wrap(fn):
+        @functools.wraps(fn)
+        def inner(*args, **kwargs):
+            token = LIVE.set(LONG if long else True)
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                LIVE.reset(token)
+        return inner
+    return wrap
 
 
 @dataclass
@@ -79,8 +102,8 @@ class Provider(Protocol):
 class AnthropicProvider:
     def __init__(self, api_key: str, effort: str = "low", timeout: float = 60.0, max_retries: int = 2):
         # Three tries of at most 60 s each, so a message waits about three minutes at worst when the AI is down (it was five
-        # tries and five minutes); a long lab report may need most of one try, so the time of one try stays. A live read
-        # of a kept message is shorter (LIVE above).
+        # tries and five minutes); a long lab report may need most of one try, so the time of one try stays. A call a
+        # person waits for is shorter (LIVE above).
         import anthropic
         self.client = anthropic.Anthropic(api_key=api_key, max_retries=max_retries, timeout=timeout)
         self.effort = effort
@@ -88,7 +111,9 @@ class AnthropicProvider:
     def json(self, system: str, user: str, schema: dict, model: str, max_tokens: int = 4000) -> tuple[dict, Usage]:
         import anthropic
         t0 = time.monotonic()
-        client = self.client.with_options(timeout=LIVE_TIMEOUT, max_retries=LIVE_RETRIES) if LIVE.get() else self.client
+        mode = LIVE.get()
+        client = (self.client.with_options(max_retries=LONG_RETRIES) if mode == LONG  # one try of the client's own 60 s
+                  else self.client.with_options(timeout=LIVE_TIMEOUT, max_retries=LIVE_RETRIES) if mode else self.client)
         try:
             r = client.messages.create(
                 model=model,

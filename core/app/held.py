@@ -10,6 +10,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional
 
+from . import faults
 from .db import connect
 
 AUTO_HOURS = 2  # automatic tries for this long after the message came in
@@ -131,7 +132,7 @@ def run(now=None) -> dict:
     try:
         send_waiting_todos(now)
     except Exception as e:  # noqa: BLE001 - the kept messages are read all the same; the to-dos wait for the next run
-        _LOG.warning("waiting to-dos not sent: %s", type(e).__name__)
+        _LOG.warning("waiting to-dos not sent: %s", faults.where(e))
     with connect() as c:
         due = [r["id"] for r in c.execute(f"""SELECT id FROM private.incoming WHERE deleted_at IS NULL
                    AND received_at > %s - interval '{AUTO_HOURS} hours' AND coalesce(last_error, '') NOT LIKE %s

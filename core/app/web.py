@@ -19,6 +19,7 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, R
 from . import (activitypage, auth, export, foodpage, gratitude, gratitudepage, gym, gympage, habitspage, healthpage, home as home_actions, homepage, coach, coachpage, ideaspage, insightspage, labelread, labspage, logbook, privatepage, reads, recentpage, searchpage, settingspage, todaypage,
                trendspage, usagepage, webactions, weekpage, webentry, webfood, webheld, webideas, weblabs, webprivate, webhabits, websettings,
                webquestions, webpush, webundo)
+from . import faults
 from .ai.provider import ProviderError
 from .config import APP_HOST, HUB_ORIGIN
 from .db import connect
@@ -288,9 +289,9 @@ async def _run(work) -> dict:
     except ProviderError as e:
         log.warning("the AI service did not answer (%s)", type(e).__name__)
         return {"outcome": "rejected", "reason": "The AI service did not answer. Nothing was saved; try again in a moment."}
-    except Exception as e:  # noqa: BLE001 - one line with the kind only, never what the user typed
-        log.error("a web action failed: %s", type(e).__name__)
-        return {"outcome": "rejected", "reason": "Something went wrong (the database or a service did not answer). Nothing was saved; try again in a moment."}
+    except Exception as e:  # noqa: BLE001 - one line with the kind and where, never what the user typed (core item 58)
+        log.error("a web action failed: %s", faults.where(e))
+        return {"outcome": "rejected", "reason": faults.reason(e)}
 
 
 def add_routes(mcp) -> None:

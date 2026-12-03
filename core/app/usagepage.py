@@ -35,9 +35,11 @@ def load(r: str) -> dict:
         cur.execute("""SELECT a.id, a.at, log_day(a.at) AS day, a.tool, a.client, a.detail, ri.content
                        FROM audit_log a LEFT JOIN raw_inbox ri ON ri.id = (a.detail->>'raw_id')::bigint
                        WHERE a.detail ? 'ai' AND jsonb_array_length(a.detail->'ai') > 0 AND log_day(a.at) BETWEEN %s AND %s
-                       ORDER BY a.at""", (start, today))
+                         AND a.at >= %s::date - 2 AND a.at < %s::date + 3
+                       ORDER BY a.at""", (start, today, start, today))
         rows = cur.fetchall()
-        cur.execute("SELECT count(*) AS n FROM audit_log WHERE tool = 'nudge' AND outcome = 'sent' AND log_day(at) BETWEEN %s AND %s", (start, today))
+        cur.execute("""SELECT count(*) AS n FROM audit_log WHERE tool = 'nudge' AND outcome = 'sent' AND log_day(at) BETWEEN %s AND %s
+                         AND at >= %s::date - 2 AND at < %s::date + 3""", (start, today, start, today))
         pushes = cur.fetchone()["n"]
     return {"today": today, "first": first, "start": start, "rows": rows, "pushes": pushes}
 

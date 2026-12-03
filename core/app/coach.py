@@ -15,7 +15,7 @@ from typing import Optional
 from psycopg.types.json import Jsonb
 
 from . import body, gym, habitaim, logbook
-from .ai.provider import AnthropicProvider, Provider, kind as error_kind
+from .ai.provider import LIVE, AnthropicProvider, Provider, kind as error_kind
 from .db import connect
 from .when import BERLIN
 
@@ -284,7 +284,16 @@ def start(form, key=None, session=None) -> dict:
 
 
 def run(cid: int) -> None:
-    """Read the data (a short transaction), ask the AI with no connection open, save the answer and its cost."""
+    """Read the data (a short transaction), ask the AI with no connection open, save the answer and its cost. Nobody waits
+    for the reply (a thread of its own), so the AI gets the coaching's own TIMEOUT, never a live request's short wait."""
+    token = LIVE.set(False)
+    try:
+        _run(cid)
+    finally:
+        LIVE.reset(token)
+
+
+def _run(cid: int) -> None:
     try:
         with connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT * FROM coachings WHERE id = %s", (cid,))
