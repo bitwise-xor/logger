@@ -42,7 +42,8 @@
 </script>
 
 {#if count === 0}
-  <p class="m-0 rounded-card border border-dashed border-line px-3 py-2.5 text-muted">Nothing needs you right now.</p>
+  <!-- On phones and tablets nothing is shown (the phone layout of 04.12.2026: one card less); the PC keeps the line. -->
+  <p class="m-0 hidden rounded-card border border-dashed border-line px-3 py-2.5 text-muted desktop:block" data-needs-none>Nothing needs you right now.</p>
 {:else}
   <section aria-labelledby="needs-h" class="flex flex-col gap-2.5 rounded-card bg-amber-bg p-3 desktop:p-3.5" data-card="needs">
     <div class="flex items-center gap-2">

@@ -130,6 +130,10 @@
 // Deploy 112: POST /push/subscribe as the core (api.push_subscribe): keys must be an object (400), app.'s checks (an https address of a
 // known push service, a 65-byte key and a 16-byte secret) else "Not a known push service.", kept by its endpoint with address logger.,
 // Web 70: POST /standin/settings?newnudge=1 adds a nudge "water" (water_after 9 to 20 hours) to the door's list.
+// The phone layout of 04.12.2026: POST /standin/morning empties today's morning values (Weight, Blood sugar, the morning's blood
+// pressure; their last values stay) and makes it an hour and a half after the wake-up, so Today's Health card stands first; POST
+// /health/day for today puts its values on GET /day's health rows too. GET /standin/last-log: the last line POST /log got (an
+// earlier day's line comes with its date in front, "15.11. …", which the stand-in reads past).
 // `this` and the device's name from user_agent (settingspage.device_name), `twice` again; POST /standin/settings?nothis=1 (no row is this
 // device), ?nokey=1 (public_key null); GET /standin/push-subscribed: how many were kept and the last user_agent.
 import { createServer } from 'node:http';
@@ -179,6 +183,19 @@ function reset() {
   // web 73: every value of the sample's rows, kept on the rows (an Undo puts them back too)
   const values = new Map(FOOD.food_day.food_day.rows.map((r) => [r.ref, r.values]));
   for (const r of state.day.rows) if (r.kind === 'food' && values.has(r.ref)) r.values = structuredClone(values.get(r.ref));
+}
+
+/**
+ * GET /day's day (and a save's fresh Today, view "day" with view_day): web 69: an earlier day is today's rows under that day, with the
+ * door's rules for a past day (past true; no questions, no messages not read, no body line, no Gym or Home card: test_api_reads.py,
+ * reads.py); a later day or none is today.
+ */
+function dayAsked(asked) {
+  if (asked && /^\d{4}-\d\d-\d\d$/.test(asked) && asked < state.day.day) {
+    const d = dayOut(state.day);
+    return { ...d, day: asked, today: state.day.day, past: true, needs: { ...d.needs, questions: [], not_read: [], body_due: null }, gym: null, home: null };
+  }
+  return { ...dayOut(state.day), home: homeCard() };
 }
 
 /** GET /day's day: the rows without the notes the stand-in keeps on them (the door's /day has none). */
@@ -540,7 +557,8 @@ function ask(sample, words, readBack) {
 
 /** A typed line (POST /log), read as the core reads it, in the shape of tests/samples/log.json. */
 function logLine(b) {
-  const words = String(b.text ?? '').trim();
+  state.lastLog = String(b.text ?? '');
+  const words = String(b.text ?? '').trim().replace(/^\d{1,2}\.\d{1,2}\.\s+/, '');
   if (!words) return { answer: { ...LOG.held, outcome: 'rejected', head: 'Nothing saved.', reason: 'Nothing saved: the message is empty.' } };
   const d = structuredClone(state.day);
   const label = /^\s*(gratitude|private|g)\s*:\s*(.*)$/is.exec(words);
@@ -786,6 +804,15 @@ function healthDay(b) {
   const head = `Saved for ${dm(b.day)}: ${parts.join(', ')}.`;
   state.before = { day: state.day, usual: state.usual, hv: state.hv, sessions: state.sessions };
   state.hv = hv;
+  if (b.day === state.day.day) {
+    // today's values on Today's Health card too (the door's GET /day reads the same entries)
+    state.day = structuredClone(state.day);
+    for (const h of state.day.health) {
+      if (!(h.row in b.values)) continue;
+      const v = d.values[h.row];
+      Object.assign(h, v ? { ref: v.ref, v1: v.v1, v2: v.v2, at: v.at ?? new Date().toISOString() } : { ref: null, v1: null, v2: null, at: null });
+    }
+  }
   state.undo = { token: randomBytes(12).toString('base64url'), head, expires_at: new Date(Date.now() + 15 * 60_000).toISOString() };
   return [200, { outcome: adds.length ? 'saved' : 'changed', head, undo: state.undo }];
 }
@@ -3291,6 +3318,16 @@ createServer(async (req, res) => {
     state.notesEmpty = true;
     return send(res, 200, { outcome: 'notes-empty' });
   }
+  if (req.url === '/standin/morning' && req.method === 'POST') {
+    const d = structuredClone(state.day);
+    for (const h of d.health) if (['weight', 'sugar', 'bp_morning'].includes(h.row)) Object.assign(h, { ref: null, v1: null, v2: null, at: null });
+    d.header.awake_minutes = 90;
+    state.day = d;
+    const known = state.hv[d.day];
+    if (known) state.hv = { ...state.hv, [d.day]: { ...known, values: { ...known.values, weight: null, sugar: null, bp_morning: null } } };
+    return send(res, 200, { outcome: 'morning' });
+  }
+  if (req.url === '/standin/last-log' && req.method === 'GET') return send(res, 200, { text: state.lastLog ?? null });
   if (req.url === '/standin/suggest-off' && req.method === 'POST') {
     suggestOff = true;
     return send(res, 200, { outcome: 'suggest-off' });
@@ -3489,15 +3526,7 @@ createServer(async (req, res) => {
     return send(res, 200, { signed_in: true, sid: '00000000-0000-0000-0000-000000000000', expires_at: ends() }, signedIn);
   }
   if (req.url.startsWith('/api/v1/day') && req.method === 'GET') {
-    // Web 69: ?day= an earlier day: today's rows under that day, with the door's rules for a past day (past true; no questions, no
-    // messages not read, no body line, no Gym or Home card: test_api_reads.py, reads.py); a later day or none is today.
-    const asked = new URL(req.url, 'http://x').searchParams.get('day');
-    if (asked && /^\d{4}-\d\d-\d\d$/.test(asked) && asked < state.day.day) {
-      const d = dayOut(state.day);
-      const past = { ...d, day: asked, today: state.day.day, past: true, needs: { ...d.needs, questions: [], not_read: [], body_due: null }, gym: null, home: null };
-      return send(res, 200, { day: past, undo: undo() }, signedIn);
-    }
-    return send(res, 200, { day: { ...dayOut(state.day), home: homeCard() }, undo: undo() }, signedIn);
+    return send(res, 200, { day: dayAsked(new URL(req.url, 'http://x').searchParams.get('day')), undo: undo() }, signedIn);
   }
   const url = new URL(req.url, 'http://standin');
   // deploy 103: POST /standin/trends?fail=food,health,body,gym,insights makes those reads answer 500 (a section's problem on Trends' Charts
@@ -3673,7 +3702,7 @@ createServer(async (req, res) => {
     : view === 'coach' ? { coach: coachOut(body.view_f, body.view_day ?? body.start)[1].coach }
     : view === 'habits' ? { habits: habitsOut(['tracked', 'untracked', 'retired', 'all'].includes(body.show) ? body.show : 'tracked') }
     : typeof view === 'string' && /^settings_(targets|today|body|coach|devices|notify|export)$/.test(view) ? { [view]: structuredClone(state.settings[view.slice('settings_'.length)]) }
-    : { day: dayOut(state.day) };
+    : { day: body.view_day ? dayAsked(body.view_day) : dayOut(state.day) };
   if (req.url === '/api/v1/session' && req.method === 'DELETE') {
     sessions.delete(bearer);
     return send(res, 200, { outcome: 'signed_out' });

@@ -84,6 +84,12 @@ Browser -> Caddy (`logger.`, home network and tailnet only; never in the Cloudfl
   (`src/lib/suggest.ts`, from `GET /foods/suggest` through `src/routes/(app)/foods/suggest`, read once on the first focus; none
   when it cannot be read): above the box on phones, under it on the PC. Card order: phones Needs you, Energy, chips, Your day,
   Habits, Health, Gym, Home, Coach, Gratitude; the PC has the chips and Your day on the left, the rest on the right in that order.
+  **The phone layout of 04.12.2026** (the owner chose all eight ideas of a mockup; web items 78, 79, 80, 83, 87, 93 to 95; the plain
+  rules in `src/lib/todaylayout.ts`, `todaylayout.test.ts`): in the morning the Health card stands under Needs you with the empty
+  values as fields (the last value faded, one Save: `/health/day`); done, it is one line; Habits shrinks to the ones left when at
+  most two are; on phones and tablets Your day is folded by meal and Gym, Home, Coach and Gratitude are tiles
+  (`TodayTiles.svelte`), and "Nothing needs you right now." is left out; a habit's tick and Water's glass show with the tap; a tap
+  on the lit tab reads the page again; an earlier day has the logging box, its line sent with the date in front.
   The stand-in answers `GET /foods/suggest` (POST `/standin/suggest-off` makes it fail); `SHOOT_ONLY=todayparts` runs these checks.
 - The scan sheet (deploy 90, the move's step 1a; the door's routes came with deploy 89): "Scan" in the logging box opens
   `src/lib/components/today/ScanSheet.svelte`, a dialog (full height on phones, above the tab bar and the box). The back camera

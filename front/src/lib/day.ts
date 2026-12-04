@@ -119,6 +119,8 @@ export interface HealthItem {
   v2: number | null;
   at: string | null;
   last_at: string | null;
+  /** The last value before the day (web 78, 04.12.2026: shown faded in an empty field); null for Bed, Woke up and none in 90 days. */
+  last_value: { v1: number | null; v2: number | null; day: string } | null;
 }
 
 export interface Habit {

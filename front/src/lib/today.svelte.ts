@@ -16,6 +16,7 @@ import { hm } from './format.js';
 import { CoachRun } from './coachrun.svelte.js';
 import { LineKeys, readingText, wordsBack } from './logbox.js';
 import { makeKey, type FieldValues } from './saver.js';
+import { lineForDay } from './todaylayout.js';
 
 export type { Bar } from './answers.svelte.js';
 
@@ -123,13 +124,15 @@ export class Today extends Answers implements FoodHost {
    * own row. key: a re-send's own key; the same words that got no answer before go with their key again (LineKeys).
    */
   async log(text: string, key?: string) {
-    const words = text.trim();
-    if (!words) return;
+    // Web 79 (04.12.2026): a line typed on an earlier day goes to that day, its date in front ("03.12. Apple 1"), as the reader
+    // understands it; the answer brings that day again (extra: view_day).
+    if (!text.trim()) return;
+    const words = this.day?.past ? lineForDay(text, this.day.day) : text.trim();
     const k = key ?? this.#keys.keyFor(words) ?? makeKey();
     const id = ++this.#lines;
     this.reading = [...this.reading, { id, at: hm(new Date().toISOString()), text: readingText(words) }];
     try {
-      const fields = { text: words, key: k };
+      const fields = { ...this.extra('log'), text: words, key: k };
       const sent = await this.saver.send<SaveAnswer>('log', fields);
       if (sent.kind === 'problem') this.#keys.remember(words, k);
       else if (sent.kind === 'answer') this.#keys.forget(words);

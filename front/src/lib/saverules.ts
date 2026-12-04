@@ -122,7 +122,7 @@ export const SAVE_RULES = {
   // "Look it up" (Today's food question, Library's new food): no key, it saves nothing; an AI call picks the best fit (60 s).
   lookup: { path: '/lookup', key: 'none', resend: false, long: true, slow: true, pages: ['today', 'catalogue'] },
   // The Health page (deploy 92): a day's row and a body session.
-  health_day: { path: '/health/day', key: 'replays', resend: true, pages: ['health'] },
+  health_day: { path: '/health/day', key: 'replays', resend: true, pages: ['today', 'health'] },
   body: { path: '/body', key: 'replays', resend: true, pages: ['health'] },
   // The Habits page (deploy 94). A day tap's message carries the time of the click, so the door does not replay a re-sent key: sent
   // again while the day still needs a tick it is refused, sent after the day is done it unticks. It is never sent again by the page;

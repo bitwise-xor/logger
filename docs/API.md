@@ -76,7 +76,7 @@ Day = {
   chips:   {again: [{food_id, name, amount, unit}],
             usual: [{meal_id, name, nutrients, items: [{item_id, food, amount, unit, nutrients}]}]},
   rows:    [Row],                                       // food and health together, in time order, unknown times last
-  health:  [{row, label, sub, type, period, unit, ref, v1, v2, at, last_at}],   // the Health card, shown rows in the chosen order
+  health:  [{row, label, sub, type, period, unit, ref, v1, v2, at, last_at, last_value}],   // the Health card, shown rows in the chosen order
   habits:  [{name, label, done, target, complete, avoid, last_tick}],
   gratitude: {count, goal},                             // a count only, never words
   gym: null | {last_workout, day_label, days: [{day, on, today}], n14, last_week, this_week, text}
@@ -118,6 +118,8 @@ Undo         = null | {token, head, expires_at}         // the session's Undo, t
 - `health[].ref` is the entry a correction changes; `null` = nothing logged yet. Twelve hours after the wake-up, Woke up and Bed are
   for the next sleep: `ref` null, the last time in `last_at` (`header.next_sleep` true). Bed's `at` is the night's bed time, an entry of
   the logging day before (since 77). Blood pressure: `v1` is the upper (systolic), `v2` the lower (diastolic) value.
+  `last_value` (04.12.2026, web item 78): `{v1, v2, day}`, the row's last value on an earlier day (the latest of that day), from
+  the 90 days before; `null` for Bed and Woke up and when there is none.
 - `habits[].last_tick` is the tick an untick removes.
 - `Question.answers` are buttons: send the `reply` to `/answer`; `style` is how app. draws it: `primary` the main one, `plain`, `quiet`
   (Skip, No, Cancel). `free`: a field whose words go to `/answer`. `refill`: a button with `label` that puts `text` back in the log box.

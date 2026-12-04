@@ -13,6 +13,8 @@
   // they are its legend (the owner, 16.11.2026); then water. The pie: kcal from the macros, none before anything is eaten.
   const bars = $derived(macroBars(e));
   const pie = $derived(macroPie(e));
+  // Web 80 (04.12.2026): the glass shows with the tap; the answer's fresh day replaces it, a failed save takes it back.
+  const ml = $derived(day.water.ml + (today.busy.water ? day.water.glass_ml : 0));
 </script>
 
 <section aria-labelledby="energy-h" class="flex flex-col gap-3 rounded-card border border-line bg-panel p-3 desktop:p-3.5" data-card="energy">
@@ -49,12 +51,12 @@
       <div class="flex justify-between text-[13px]">
         <span>Water</span>
         <span class="num text-muted" data-water>
-          {n(day.water.ml)}{day.water.target_ml ? ` / ${n(day.water.target_ml)}` : ''} ml
+          {n(ml)}{day.water.target_ml ? ` / ${n(day.water.target_ml)}` : ''} ml
         </span>
       </div>
       {#if day.water.target_ml}
         <div class="h-1.5 overflow-hidden rounded-[3px] bg-track">
-          <div class="h-1.5 rounded-[3px] bg-text" style="width: {pct(day.water.ml, day.water.target_ml).toFixed(1)}%"></div>
+          <div class="h-1.5 rounded-[3px] bg-text" style="width: {pct(ml, day.water.target_ml).toFixed(1)}%"></div>
         </div>
       {/if}
     </div>

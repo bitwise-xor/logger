@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Answers } from '#lib/answers.svelte.js';
   import { tickFields, type ChecklistHabit } from '#lib/habits.js';
+  import { afterTap } from '#lib/todaylayout.js';
 
   // Today's habits as buttons, two per row on every width (the owner, 16.11.2026), as Today's Habits card and, since deploy 94, the
   // Habits page: tap to tick, tap a done one to take its last tick off. `answers` is the page's saves (Today's or the Habits page's);
@@ -9,8 +10,10 @@
 </script>
 
 <div class="grid grid-cols-2 gap-x-4" data-habit-grid>
-  {#each habits as h (h.name)}
-    {@const fields = tickFields(h)}
+  {#each habits as habit (habit.name)}
+    {@const fields = tickFields(habit)}
+    <!-- Web 80 (04.12.2026): while the tap is on its way the habit shows as the tap will leave it. -->
+    {@const h = answers.busy[`habit:${habit.name}`] ? afterTap(habit, String(fields.action)) : habit}
     <form method="POST" action="?/habit" class="m-0" onsubmit={answers.submit('habit', `habit:${h.name}`)}>
       <input type="hidden" name="name" value={fields.name} />
       <input type="hidden" name="action" value={fields.action} />
@@ -22,7 +25,7 @@
         data-habit={h.name}
         class="flex min-h-12 w-full cursor-pointer items-center gap-2.5 border-0 border-t border-line bg-transparent px-0 py-1 text-left text-text disabled:cursor-default {disabled
           ? ''
-          : 'disabled:opacity-60'} desktop:min-h-11"
+          : ''} desktop:min-h-11"
       >
         <span
           aria-hidden="true"

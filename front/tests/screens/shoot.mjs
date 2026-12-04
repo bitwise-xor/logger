@@ -69,6 +69,10 @@
 // door off; `SHOOT_ONLY=words` runs these checks.
 // 20.11.2026: the hub's frame (checkCompact says what): Today framed by a stand-in hub with ?compact=1, without the places, a tap, a link
 // and a reload staying compact, and Settings and the sign-in refused in a frame; the preview needs HUB_ORIGIN=http://localhost:3999.
+// 04.12.2026: Today's phone layout (checkTodayLayout says what; src/lib/todaylayout.ts): Health one line once the morning is in, and
+// first in the morning with its empty values as fields (the stand-in's POST /standin/morning), the last value faded, blood pressure's
+// cursor moving on; on phones and tablets Your day folded by meal and Gym, Home, Coach and Gratitude as tiles; a tap on the lit tab
+// reading the page again; and (checkEarlierDay) the logging box on an earlier day, its line sent with the date in front.
 // Every check throws on a failure, so the script ends with an error.
 // Usage: node tests/screens/shoot.mjs <base url> <out dir> <stand-in url>
 import assert from 'node:assert/strict';
@@ -114,6 +118,11 @@ const want = {
   foodRefs: day.rows.filter((r) => r.kind === 'food').map((r) => r.ref),
   hiddenRefs: day.rows.filter((r) => r.kind !== 'food' && ['bed', 'wake', 'weight', 'blood_sugar', 'bp'].includes(r.type)).map((r) => r.ref),
   health: day.health.map((h) => h.row),
+  // the done Health card's one line (04.12.2026): the values but the times, kg the only unit
+  healthLine: day.health
+    .filter((h) => h.ref && h.v1 !== null && h.row !== 'bed' && h.row !== 'wake')
+    .map((h) => `${h.v2 === null ? h.v1 : `${h.v1}/${h.v2}`}${h.unit === 'kg' ? ' kg' : ''}`)
+    .join(' · '),
   gratitude: `${day.gratitude.count}/${day.gratitude.goal}`,
   kcalEaten: grouped(day.energy.totals.kcal),
   shares: (() => {
@@ -126,6 +135,15 @@ const want = {
 // deploy 117: a meal's totals in four columns with their letters; a food's as plain numbers in the same columns
 const mealCols = (x) => [`P ${grouped(x.protein)}`, `F ${grouped(x.fat)}`, `C ${grouped(x.carbs)}`, `${grouped(x.kcal)} kcal`];
 const rowCols = (x) => [grouped(x.protein), grouped(x.fat), grouped(x.carbs), grouped(x.kcal)];
+/** "Sun 15.11." for a day "2026-11-15", worked out here (the page's dayOf). */
+const dayName = (iso) => `${new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })} ${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+/** Phones and tablets (the phone layout of 04.12.2026): every meal of Today's Your day opened, so its rows can be seen and tapped. */
+async function openMeals(page) {
+  if (page.viewportSize().width >= 1100) return;
+  const folded = page.locator('[data-meal-fold][aria-expanded="false"]');
+  for (let n = await folded.count(); n > 0; n--) await folded.first().click();
+  assert.equal(await folded.count(), 0, 'every meal open');
+}
 
 async function checkToday(page, name) {
   assert.equal((await page.locator('[data-kcal-left]').textContent())?.trim(), want.kcalLeft, 'kcal left');
@@ -135,7 +153,9 @@ async function checkToday(page, name) {
   for (const l of want.mealLabels) assert.ok(labels.includes(l), `meal label ${l}`);
   for (const ref of want.foodRefs) assert.equal(await page.locator(`[data-row="${ref}"]`).count(), 1, `food row ${ref}`);
   for (const ref of want.hiddenRefs) assert.equal(await page.locator(`[data-row="${ref}"]`).count(), 0, `Health entry ${ref} not in the timeline`);
-  assert.deepEqual(await page.locator('[data-health]').evaluateAll((els) => els.map((e) => e.getAttribute('data-health'))), want.health, 'Health card rows');
+  // the phone layout of 04.12.2026 (idea 2): the sample's morning values are all in, so Health is one line on every width
+  assert.equal(await text(page.locator('[data-health-small] [data-health-summary]')), want.healthLine, 'Health in one line');
+  assert.equal(await page.locator('[data-health]').count(), 0, 'Health: no rows while it is one line');
   const grat = page.locator('[data-card="gratitude"]');
   assert.match((await grat.getAttribute('href')) ?? '', /\/web\/gratitude$/, 'Gratitude opens app.');
   assert.ok((await grat.textContent())?.includes(want.gratitude), 'Gratitude count');
@@ -156,6 +176,21 @@ async function checkToday(page, name) {
   const pie = await page.locator('[data-pie]').boundingBox();
   const energy = await page.locator('[data-card="energy"]').boundingBox();
   assert.ok(pie.x + pie.width <= energy.x + energy.width && pie.x > energy.x + energy.width / 2, 'the pie sits on the right of the Energy card');
+  if (name !== 'pc') {
+    // phones and tablets (04.12.2026, idea 3): Your day folded by meal, each one line with its name, how many foods and its kcal
+    const folds = page.locator('[data-meal-fold]');
+    assert.equal(await folds.count(), await page.locator('[data-meal-rows]').count(), 'phone: a line per meal');
+    assert.ok((await folds.evaluateAll((els) => els.map((e) => e.getAttribute('aria-expanded')))).every((x) => x === 'false'), 'phone: every meal folded');
+    for (const ref of want.foodRefs) assert.equal(await page.locator(`[data-row="${ref}"]`).isVisible(), false, `phone: ${ref} folded away`);
+    assert.equal(await page.locator('[data-meal-label]').first().isVisible(), false, 'phone: the meal\'s totals line comes with its rows');
+    for (const m of day.energy.meals) {
+      const n = day.rows.filter((r) => r.kind === 'food' && r.meal === m.meal).length;
+      assert.equal(await text(page.locator(`[data-meal-fold="meal-${m.meal}"]`)), `${m.label} ${n === 1 ? '1 item' : `${n} items`} ${grouped(m.nutrients.kcal)} kcal`, `phone: ${m.label}'s line`);
+      assert.ok((await page.locator(`[data-meal-fold="meal-${m.meal}"]`).boundingBox()).height >= 44, `phone: ${m.label}'s line is a 44 px target`);
+    }
+    await openMeals(page);
+    for (const ref of want.foodRefs) assert.ok(await page.locator(`[data-row="${ref}"]`).isVisible(), `phone: ${ref} shown with its meal open`);
+  } else assert.equal(await page.locator('[data-meal-fold]').first().isVisible(), false, 'PC: no meal lines, every row');
   // deploy 117: each food one line (a button that opens it), its numbers in the four columns under its meal's totals
   const cells = async (loc) => loc.locator(':scope > span').evaluateAll((els) => els.map((e) => e.firstChild?.textContent?.trim() ?? ''));
   for (const r of day.rows.filter((x) => x.kind === 'food')) {
@@ -172,17 +207,22 @@ async function checkToday(page, name) {
     return { meal: right(document.querySelector('[data-meal-cols]')), rows: [...document.querySelectorAll('[data-row-cols]')].map(right) };
   });
   for (const r of edges.rows) r.forEach((x, i) => assert.ok(Math.abs(x - edges.meal[i]) <= 1, `column ${i} lines up (${x} / ${edges.meal[i]})`));
-  // the card order (the owner, 17.11.2026)
-  const cards = ['needs', 'energy', 'chips', 'timeline', 'habits', 'health', 'gym', 'home', 'coach', 'gratitude'];
+  // the card order (the owner, 17.11.2026); since 04.12.2026 (idea 4) phones and tablets have Gym, Home, Coach and Gratitude as tiles
+  // after Health instead of their cards, the PC keeps the cards
+  const small = ['gym', 'home', 'coach', 'gratitude'];
+  const cards = ['needs', 'energy', 'chips', 'timeline', 'habits', 'health', ...(name === 'pc' ? small : ['tiles'])];
   const at = {};
-  for (const c of cards) at[c] = await page.locator(`[data-card="${c}"]`).first().boundingBox();
+  for (const c of cards) at[c] = await page.locator(c === 'tiles' ? '[data-today-tiles]' : `[data-card="${c}"]`).first().boundingBox();
   for (const c of cards) assert.ok(at[c], `card ${c} shown`);
   if (name === 'pc') {
     const right = ['needs', 'energy', 'habits', 'health', 'gym', 'home', 'coach', 'gratitude'];
     for (let i = 1; i < right.length; i++) assert.ok(at[right[i]].y > at[right[i - 1]].y && Math.abs(at[right[i]].x - at.needs.x) < 2, `PC: ${right[i]} under ${right[i - 1]} on the right`);
     assert.ok(Math.abs(at.chips.x - at.timeline.x) < 2 && at.timeline.y > at.chips.y && at.chips.x < at.needs.x, 'PC: the chips and the day on the left');
+    assert.equal(await page.locator('[data-today-tiles]').isVisible(), false, 'PC: no tiles');
   } else {
     for (let i = 1; i < cards.length; i++) assert.ok(at[cards[i]].y > at[cards[i - 1]].y, `phone: ${cards[i]} after ${cards[i - 1]}`);
+    for (const c of small) assert.equal(await page.locator(`[data-card="${c}"]`).first().isVisible(), false, `phone: no ${c} card`);
+    assert.deepEqual(await page.locator('[data-today-tiles] [data-tile]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tile'))), small, 'phone: the four tiles');
   }
   // two habits per row
   const habits = await page.locator('[data-habit]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y })));
@@ -192,6 +232,11 @@ async function checkToday(page, name) {
     assert.ok(Math.abs(needs.width - 340) < 2, 'PC: the right column is 340 px');
   }
   else assert.ok(needs.y < timeline.y && Math.abs(needs.x - timeline.x) < 2, 'phone: one column, Needs you first');
+  // Health's one line opens the whole card (Bed and the evening's blood pressure too); "Show less" makes it one line again
+  await page.locator('[data-health-small]').click();
+  assert.deepEqual(await page.locator('[data-health]').evaluateAll((els) => els.map((e) => e.getAttribute('data-health'))), want.health, 'Health card rows');
+  await page.getByRole('button', { name: 'Show less' }).click();
+  await page.locator('[data-health-small]').waitFor();
 }
 
 /**
@@ -203,6 +248,7 @@ async function checkTodayParts(page, name, theme) {
   await page.goto(`${base}/`);
   await page.getByRole('heading', { name: 'Today', exact: true }).waitFor();
   await page.evaluate(() => (window.__noReload = true));
+  await openMeals(page); // phones and tablets: Your day is folded by meal (04.12.2026)
   const bar = page.locator('[data-bar]');
   const head = bar.locator('[data-bar-head]');
   const row = (ref) => page.locator(`[data-row="${ref}"]`);
@@ -392,7 +438,125 @@ async function checkTodayParts(page, name, theme) {
   await page.goto(`${base}/`);
 }
 
+/**
+ * Today's phone layout of 04.12.2026 (src/lib/todaylayout.ts, the eight ideas of the mockup): a tap on the lit tab reads the page again
+ * in place; the morning's Health card (the stand-in's POST /standin/morning) first under Needs you on phones and tablets, with Woke up
+ * as a row and the empty values as fields, each with the last value faded and when it was, blood pressure's cursor moving on by itself,
+ * saved together, after which the card is one line; on phones and tablets a meal opened and folded, a meal with a new row opening by
+ * itself, and the tiles with their links, two to a row, the Coach tile opening its card in place. The PC keeps every row and the cards.
+ */
+async function checkTodayLayout(page, name, theme) {
+  const phone = name !== 'pc';
+  await standinPost('/standin/reset');
+  await page.goto(`${base}/`);
+  await page.locator('[data-health-small]').waitFor();
+  await page.evaluate(() => (window.__noReload = true));
+
+  // a tap on the lit tab reads the page again (the home-screen app has no reload): the morning made at the stand-in shows, no reload
+  await standinPost('/standin/morning');
+  await page.locator('a[data-place="today"]').click();
+  const card = page.locator('[data-health-first]');
+  await card.waitFor();
+  assert.ok(await page.evaluate(() => window.__noReload === true), 'the lit tab: read again in place');
+  assert.equal(page.url(), `${base}/`, 'the lit tab: still Today');
+
+  // the morning card (idea 1): "Good morning", the count, Woke up as a row, the empty values as fields
+  assert.equal(await text(card.locator('[data-health-link]')), 'Good morning · Health ›', 'the morning card\'s heading');
+  assert.equal(await text(card.locator('[data-health-count]')), '1 of 4', 'the morning count');
+  assert.deepEqual(await card.locator('[data-health]').evaluateAll((els) => els.map((e) => e.getAttribute('data-health'))), ['wake'], 'the morning: Woke up as a row');
+  const form = card.locator('[data-health-morning]');
+  assert.deepEqual(await form.locator('input').evaluateAll((els) => els.map((e) => e.getAttribute('name'))), ['weight', 'sugar', 'bp_morning_1', 'bp_morning_2'], 'the empty values as fields');
+  if (phone) {
+    const [needs, health, energy] = await Promise.all(['needs', 'health', 'energy'].map((c) => page.locator(`[data-card="${c}"]`).first().boundingBox()));
+    assert.ok(health.y > needs.y && health.y < energy.y, 'phone: the morning card right under Needs you');
+  }
+  // the last value faded in each empty field, and when it was under the label (idea 5)
+  const last = (row) => day.health.find((h) => h.row === row).last_value;
+  assert.equal(await form.locator('input[name=weight]').getAttribute('placeholder'), String(last('weight').v1), 'weight: the last value faded');
+  assert.equal(await form.locator('input[name=sugar]').getAttribute('placeholder'), String(last('sugar').v1), 'sugar: the last value faded');
+  assert.equal(await form.locator('input[name=bp_morning_1]').getAttribute('placeholder'), String(last('bp_morning').v1), 'upper: the last value faded');
+  assert.equal(await form.locator('input[name=bp_morning_2]').getAttribute('placeholder'), String(last('bp_morning').v2), 'lower: the last value faded');
+  const lines = ['weight', 'sugar', 'bp_morning'].map((r) => {
+    const l = last(r);
+    return `last: ${l.v2 === null ? l.v1 : `${l.v1}/${l.v2}`} on ${dayName(l.day)}`;
+  });
+  assert.deepEqual((await form.locator('[data-health-last]').allTextContents()).map((x) => x.trim()), lines, 'when the last values were');
+  await card.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${out}/today-morning-${name}-${theme}.png` });
+  await checkWidth(page, 'today, the morning card');
+
+  // blood pressure: the cursor moves to the lower value once the upper one is complete (three digits, or two that cannot grow)
+  const upper = form.locator('input[name=bp_morning_1]');
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute('name'));
+  await upper.click();
+  await upper.pressSequentially('12');
+  assert.equal(await focused(), 'bp_morning_1', '"12" may become 120: the cursor stays');
+  await upper.pressSequentially('8');
+  assert.equal(await focused(), 'bp_morning_2', '"128": the cursor on the lower value');
+  await page.keyboard.type('82');
+  await upper.fill('');
+  await upper.pressSequentially('95');
+  assert.equal(await focused(), 'bp_morning_2', '"95" cannot grow: the cursor moves on');
+  await upper.fill('128');
+
+  // saved together: then the card is one line with the morning's values
+  await form.locator('input[name=weight]').fill('82.1');
+  await form.locator('input[name=sugar]').fill('97');
+  await form.locator('[data-health-save]').click();
+  await page.locator('[data-health-small] [data-health-summary]').getByText('82.1 kg · 97 · 128/82', { exact: true }).waitFor();
+  assert.match(await text(page.locator('[data-bar-head]')), /^Saved for /, 'the morning saved: the head');
+  assert.equal(await page.locator('[data-health-first]').count(), 0, 'the morning in: the card is no longer first');
+
+  if (phone) {
+    // Your day folded by meal (idea 3): a tap opens a meal, another folds it; a meal with a new row opens by itself
+    const fold = (m) => page.locator(`[data-meal-fold="meal-${m}"]`);
+    const rows = (m) => page.locator(`[data-meal-rows="meal-${m}"]`);
+    await fold(2).click();
+    assert.equal(await fold(2).getAttribute('aria-expanded'), 'true', 'a meal opened says so');
+    assert.ok(await rows(2).isVisible(), 'a meal opened: its rows');
+    await fold(2).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${out}/today-meal-open-${name}-${theme}.png` });
+    await fold(2).click();
+    assert.equal(await rows(2).isVisible(), false, 'a second tap folds it');
+    await page.getByRole('button', { name: `+ ${day.water.glass_ml} ml` }).click();
+    await page.locator('[data-fresh]').waitFor();
+    assert.equal(await fold(0).getAttribute('aria-expanded'), 'true', 'the drinks opened by themselves for the new glass');
+    assert.ok(await page.locator('[data-fresh]').isVisible(), 'the new glass shown');
+    assert.equal(await fold(1).getAttribute('aria-expanded'), 'false', 'the other meals stay folded');
+
+    // Gym, Home, Coach and Gratitude as tiles (idea 4), two to a row: Gym and Home open their pages, Gratitude app.'s list
+    const tiles = page.locator('[data-today-tiles]');
+    const tile = (k) => tiles.locator(`[data-tile="${k}"]`);
+    assert.equal(await tile('gym').getAttribute('href'), '/gym', 'the Gym tile');
+    assert.equal(await tile('home').getAttribute('href'), '/home', 'the Home tile');
+    assert.match((await tile('gratitude').getAttribute('href')) ?? '', /\/web\/gratitude$/, 'the Gratitude tile opens app.');
+    assert.match(await text(tile('gratitude')), new RegExp(`${day.gratitude.count}/${day.gratitude.goal} written$`), 'the Gratitude tile\'s count');
+    const spots = await tiles.locator('[data-tile]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, h: r.height })));
+    assert.ok(Math.abs(spots[0].y - spots[1].y) < 2 && spots[1].x > spots[0].x + 40 && spots[2].y > spots[0].y, 'two tiles to a row');
+    assert.ok(spots.every((t) => t.h >= 44), 'the tiles are 44 px targets');
+    await tiles.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${out}/today-tiles-${name}-${theme}.png` });
+    // the Coach tile opens its card in place (the coaching is read there)
+    await tile('coach').click();
+    await page.locator('[data-card="coach"]').waitFor();
+    assert.equal(await tile('coach').count(), 0, 'the Coach tile gives way to its card');
+    assert.equal(page.url(), `${base}/`, 'the Coach card on Today');
+    await tile('gym').click();
+    await page.waitForURL(/\/gym$/);
+  } else {
+    assert.equal(await page.locator('[data-meal-fold]').first().isVisible(), false, 'PC: no meal lines, every row');
+    assert.equal(await page.locator('[data-today-tiles]').isVisible(), false, 'PC: the cards, no tiles');
+  }
+  await standinPost('/standin/reset');
+  await page.goto(`${base}/`);
+}
+
 const text = async (loc) => (await loc.textContent())?.replace(/\s+/g, ' ').trim();
+/** A text that follows a save's answer (a tap shows at once since 04.12.2026, its counts come with the answer): waited for, up to 5 s. */
+async function textBecomes(loc, want, what) {
+  for (let i = 0; i < 100 && (await text(loc)) !== want; i++) await loc.page().waitForTimeout(50);
+  assert.equal(await text(loc), want, what);
+}
 const standinPost = async (path) => assert.equal((await fetch(`${standin}${path}`, { method: 'POST' })).status, 200, path);
 
 async function signIn(page) {
@@ -411,6 +575,7 @@ async function checkSaves(page, name, theme) {
   // water: the glass goes on the bar, the drink is a new row with a blue edge, the answer bar has the head and Undo
   await page.getByRole('button', { name: `+ ${day.water.glass_ml} ml` }).click();
   await page.locator('[data-water]').getByText(`${grouped(day.water.ml + day.water.glass_ml)} / ${grouped(day.water.target_ml)} ml`).waitFor();
+  await page.locator('[data-fresh]').first().waitFor({ state: 'attached' }); // the glass shows with the tap (web 80), the row with the answer
   assert.equal(await page.locator('[data-fresh]').count(), 1, 'water: one new row, with a blue edge');
   assert.equal(await text(bar.locator('[data-bar-head]')), 'Saved.', 'water: the head');
   await bar.getByRole('button', { name: 'Undo' }).waitFor();
@@ -443,6 +608,7 @@ async function checkSaves(page, name, theme) {
 
   // the Health card: an odd weight is read back first; "Yes, save it" saves it; Undo puts it back
   const weight = day.health.find((h) => h.row === 'weight');
+  await page.locator('[data-health-small]').click(); // the morning is in: Health is one line (04.12.2026)
   await page.locator('[data-health="weight"]').click();
   await page.locator('[data-health-form="weight"] input[name=v1]').fill('400');
   await page.locator('[data-health-form="weight"]').getByRole('button', { name: 'Change' }).click();
@@ -479,6 +645,7 @@ async function checkSaves(page, name, theme) {
   await signIn(page);
   const ml = Number(before.replace(/,/g, '').split(' ')[0]) + day.water.glass_ml;
   await page.locator('[data-water]').getByText(`${grouped(ml)} / ${grouped(day.water.target_ml)} ml`).waitFor();
+  await page.locator('[data-fresh]').first().waitFor({ state: 'attached' }); // the answer, not only the glass shown with the tap
   await page.reload();
   await page.locator('[data-water]').getByText(`${grouped(ml)} / ${grouped(day.water.target_ml)} ml`).waitFor();
 }
@@ -594,7 +761,7 @@ async function checkLogBox(page, name, theme) {
   await signIn(page);
   await page.locator('[data-row]', { hasText: 'Walnuts' }).waitFor();
   await page.reload();
-  await page.locator('[data-row]', { hasText: 'Walnuts' }).first().waitFor();
+  await page.locator('[data-row]', { hasText: 'Walnuts' }).first().waitFor({ state: 'attached' }); // after a reload folded with its meal on phones
   assert.equal(await page.locator('[data-row]', { hasText: 'Walnuts' }).count(), 1, 'the line was saved once');
 
   // a line kept too long (over 10 minutes) is not sent again: its words come back into the box
@@ -1171,6 +1338,7 @@ async function checkComeback(page, name, theme) {
     const before = await text(other.locator('[data-water]'));
     await other.getByRole('button', { name: `+ ${day.water.glass_ml} ml` }).click();
     await other.locator('[data-water]').filter({ hasNotText: before }).waitFor();
+    await other.locator('[data-fresh]').first().waitFor({ state: 'attached' }); // saved, not only shown with the tap (web 80)
     const after = await text(other.locator('[data-water]'));
     await other.close();
     return after;
@@ -1186,6 +1354,7 @@ async function checkComeback(page, name, theme) {
   await page.locator('[data-water]').filter({ hasText: fresh }).waitFor();
   // a food row open: its editor stays, the read waits for the next return
   const later = await elsewhere();
+  await openMeals(page);
   await page.locator('[data-row-line]').first().click();
   await page.locator('[data-row-line][aria-expanded="true"]').waitFor();
   await away(120_000);
@@ -1216,11 +1385,14 @@ async function checkEarlierDay(page, name, theme) {
   await page.locator('[data-earlier]').waitFor();
   const asked = new URL(page.url()).searchParams.get('day');
   assert.equal(await text(page.locator('[data-today-title]')), 'Yesterday', 'the day before: "Yesterday"');
-  assert.equal(await page.locator('#log-text').count(), 0, 'an earlier day: no logging box');
+  // web 79 (04.12.2026): the logging box on an earlier day says which day a line goes to; no Scan there
+  assert.equal(await text(page.locator('[data-log-day]')), `for ${dayName(asked)} what you log goes to this day`, 'an earlier day: the box says the day');
+  assert.equal(await page.getByRole('button', { name: 'Scan' }).count(), 0, 'an earlier day: no Scan');
   assert.equal(await page.getByRole('button', { name: `+ ${day.water.glass_ml} ml` }).count(), 0, 'an earlier day: no glass of water');
   assert.equal(await page.locator('[data-chips], [data-chip]').count(), 0, 'an earlier day: no chips');
   assert.equal(await page.locator('[data-review]').count(), 0, 'an earlier day: no items to review');
   assert.equal(await page.locator('[data-habit]:not([disabled])').count(), 0, 'an earlier day: habits are shown, not ticked');
+  await openMeals(page);
   const row = page.locator('[data-row-link]').first();
   assert.match((await row.getAttribute('href')) ?? '', new RegExp(`^/food\\?day=${asked}&open=f\\d+$`), 'a food row leads to its Food day');
   await checkWidth(page, 'today, an earlier day');
@@ -1245,6 +1417,28 @@ async function checkEarlierDay(page, name, theme) {
   await page.goto(`${base}/?day=nonsense`);
   assert.equal(await page.locator('[data-earlier]').count(), 0, 'not a date: today');
   await page.locator('#log-text').waitFor();
+  assert.equal(await page.locator('[data-log-day]').count(), 0, 'today: the box says no day');
+  // a line typed on an earlier day goes with its date in front ("15.11. 25 g almonds"), as the reader understands it
+  await page.goto(`${base}/?day=${asked}`);
+  await page.locator('[data-log-day]').waitFor();
+  await page.locator('#log-text').fill('25 g almonds');
+  await page.locator('[data-logbox]').getByRole('button', { name: 'Log', exact: true }).click();
+  const sent = `${asked.slice(8, 10)}.${asked.slice(5, 7)}. 25 g almonds`;
+  let got = null;
+  for (let i = 0; i < 50 && got !== sent; i++) {
+    await page.waitForTimeout(100);
+    got = (await (await fetch(`${standin}/standin/last-log`)).json()).text;
+  }
+  assert.equal(got, sent, 'an earlier day: the line went with its date in front');
+  // the answer brings that day again (view_day), not today
+  await page.locator('[data-reading]').first().waitFor({ state: 'detached' });
+  assert.equal(await text(page.locator('[data-today-title]')), 'Yesterday', 'after the line: still the earlier day');
+  await page.locator('[data-log-day]').waitFor();
+  // × in the tag: back to today's box
+  await page.locator('[data-log-day-off]').click();
+  await page.waitForURL(/\/$/);
+  await page.locator('#log-text').waitFor();
+  assert.equal(await page.locator('[data-log-day]').count(), 0, '× in the tag: today again');
 }
 
 /** Web 68: a slow page shows the loading bar until it comes; a read starts on the tap; reduced motion stops the animations. */
@@ -1626,7 +1820,8 @@ async function checkHealth(page, name, theme) {
   assert.equal(await text(page.locator('[data-count]')), String(Number(want.needs) - 1), 'Needs you count after Not today');
   await headIs(HEALTH.saves.body_skip.head);
 
-  // the "Health" link on Today's Health card
+  // the "Health" link on Today's Health card (one line once the morning is in: a tap opens the whole card, 04.12.2026)
+  await page.locator('[data-health-small]').click();
   await page.locator('[data-health-link]').click();
   await page.waitForURL(/\/health$/);
   await page.locator('[data-charts]').waitFor();
@@ -1840,7 +2035,7 @@ async function checkHabits(page, name, theme) {
   // a tick: Today's button with the habits read; the strip's last square follows; Undo takes it back
   await page.locator('[data-card="ticks"] [data-habit="meds"]').click();
   await page.locator('[data-card="ticks"] [data-habit="meds"][aria-pressed="true"]').waitFor();
-  assert.equal(await text(doneLine), '3 of 4 done');
+  await textBecomes(doneLine, '3 of 4 done', 'a tick: n of N done');
   await headIs('Medication ticked.');
   assert.equal((await sq('meds')).at(-1), 'done', "the strip's last square");
   await bar.getByRole('button', { name: 'Undo' }).click();
@@ -1850,7 +2045,7 @@ async function checkHabits(page, name, theme) {
   // a done habit is unticked by a tap
   await page.locator('[data-card="ticks"] [data-habit="sample_stretching"]').click();
   await page.locator('[data-card="ticks"] [data-habit="sample_stretching"][aria-pressed="false"]').waitFor();
-  assert.equal(await text(doneLine), '1 of 4 done');
+  await textBecomes(doneLine, '1 of 4 done', 'an untick: n of N done');
   await bar.getByRole('button', { name: 'Undo' }).click();
   await page.locator('[data-card="ticks"] [data-habit="sample_stretching"][aria-pressed="true"]').waitFor();
 
@@ -2191,18 +2386,25 @@ async function checkGym(page, name, theme) {
   await page.goto(`${base}/`);
   const g = day.gym;
   const gc = page.locator('[data-card="gym"]');
-  await gc.waitFor();
-  assert.equal(await text(gc.locator('[data-gym-day]')), `Today: ${g.day_label}`);
-  const wd = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
-  assert.equal(await text(gc.locator('[data-gym-last]')), `Last workout ${wd(g.last_workout)} ${g.last_workout.slice(8, 10)}.${g.last_workout.slice(5, 7)}.`);
-  assert.deepEqual(await gc.locator('[data-sq]').evaluateAll((els) => els.map((e) => e.getAttribute('data-sq'))), g.days.map((d) => (d.on ? 'on' : 'off')), 'the 14 squares');
-  assert.equal(await gc.locator('[data-gym-days]').getAttribute('aria-label'), `Last 14 days: ${g.n14} workouts`);
-  assert.equal(await text(gc.locator('[data-gym-weeks]')), `Last week ${g.last_week} · this week ${g.this_week}`);
-  // deploy 117: the Gym card right under Health (phones: after Your day, Habits and Health; the PC: in the right column)
-  const [hc, gb] = await Promise.all(['health', 'gym'].map((c) => page.locator(`[data-card="${c}"]`).boundingBox()));
-  assert.ok(gb.y > hc.y + hc.height - 1 && gb.y - (hc.y + hc.height) < 24 && Math.abs(gb.x - hc.x) < 2, `${name}: the Gym card right under Health`);
-  if (name === 'phone') await gc.screenshot({ path: `${out}/today-gym-card-${name}-${theme}.png` });
-  await gc.locator('[data-gym-open]').click();
+  if (name === 'pc') {
+    await gc.waitFor();
+    assert.equal(await text(gc.locator('[data-gym-day]')), `Today: ${g.day_label}`);
+    const wd = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
+    assert.equal(await text(gc.locator('[data-gym-last]')), `Last workout ${wd(g.last_workout)} ${g.last_workout.slice(8, 10)}.${g.last_workout.slice(5, 7)}.`);
+    assert.deepEqual(await gc.locator('[data-sq]').evaluateAll((els) => els.map((e) => e.getAttribute('data-sq'))), g.days.map((d) => (d.on ? 'on' : 'off')), 'the 14 squares');
+    assert.equal(await gc.locator('[data-gym-days]').getAttribute('aria-label'), `Last 14 days: ${g.n14} workouts`);
+    assert.equal(await text(gc.locator('[data-gym-weeks]')), `Last week ${g.last_week} · this week ${g.this_week}`);
+    // deploy 117: the Gym card right under Health (the PC: in the right column)
+    const [hc, gb] = await Promise.all(['health', 'gym'].map((c) => page.locator(`[data-card="${c}"]`).boundingBox()));
+    assert.ok(gb.y > hc.y + hc.height - 1 && gb.y - (hc.y + hc.height) < 24 && Math.abs(gb.x - hc.x) < 2, `${name}: the Gym card right under Health`);
+    await gc.locator('[data-gym-open]').click();
+  } else {
+    // phones and tablets since 04.12.2026: a tile with today's day, which opens the Gym
+    const tile = page.locator('[data-today-tiles] [data-tile="gym"]');
+    assert.equal(await text(tile), `Gym Today: ${g.day_label}`, 'the Gym tile');
+    assert.equal(await gc.isVisible(), false, `${name}: no Gym card, its tile`);
+    await tile.click();
+  }
   await page.waitForURL(/\/gym$/);
   await page.locator('[data-card="workout"]').waitFor();
   await page.evaluate(() => (window.__noReload = true));
@@ -2294,11 +2496,10 @@ async function checkGym(page, name, theme) {
   await headIs(`Saved: Shoulder press ${typed}`);
   await gx(press.exercise_id).locator('[data-circle][aria-pressed="true"]').waitFor();
   assert.equal(await text(gx(press.exercise_id).locator('[data-gx-text]')), typed);
-  assert.equal(await ed.count(), 0, 'the row closes after Log');
+  assert.equal(await ed.count(), 1, 'the row stays open after its own Log (web 85)');
   assert.match(await status(), new RegExp(`· ${W.done + 1} done$`));
 
   // "Add another row" when it is logged already; then each logged row has its own remove
-  await gx(press.exercise_id).locator('[data-gx-name]').click();
   assert.equal(await text(ed.locator('[data-log]')), 'Add another row');
   assert.equal(await ed.locator('[data-field="sets"]').inputValue(), '4', "it opens with today's last row");
   await ed.locator('[data-log]').click();
@@ -2306,8 +2507,7 @@ async function checkGym(page, name, theme) {
   await headIs(`Saved: Shoulder press ${typed}`);
   assert.equal(await text(gx(press.exercise_id).locator('[data-gx-text]')), `${typed}, ${typed}`, 'a second row');
   assert.match(await status(), new RegExp(`· ${W.done + 1} done$`), 'a second row is not another exercise');
-  await gx(press.exercise_id).locator('[data-gx-name]').click();
-  const sets = ed.locator('[data-remove]');
+  const sets = ed.locator('[data-remove]'); // the row still open (web 85)
   assert.equal(await sets.count(), 2);
   await sets.first().click();
   await headIs(`Removed: Shoulder press ${typed}`);
@@ -3002,18 +3202,25 @@ async function checkHome(page, name, theme) {
   await page.goto(`${base}/`);
   const c = day.home;
   const hc = page.locator('[data-card="home"]');
-  await hc.waitFor();
-  assert.equal(await text(hc.locator('[data-home-week]')), c.text);
-  assert.equal(await text(hc.locator('[data-home-label]')), c.waiting.label);
-  assert.equal(await text(hc.locator('[data-home-meta]')), `${c.waiting.age_text} · ${c.waiting.interval_text}`);
-  assert.equal(await hc.locator('[data-home-hidden]').count(), 0);
-  assert.equal(await hc.locator('[data-home-15]').getAttribute('href'), '/home/pick?min=15');
-  assert.equal(await text(hc.locator('[data-home-15]')), '15 minutes');
-  assert.equal(await hc.locator('[data-home-open]').getAttribute('href'), '/home');
-  const [hab, hom] = await Promise.all(['habits', 'home'].map((k) => page.locator(`[data-card="${k}"]`).boundingBox()));
-  assert.ok(hom.y > hab.y + hab.height - 1 && Math.abs(hom.x - hab.x) < 2, `${name}: the Home card under Habits (deploy 117: Health and Gym between)`);
-  if (name === 'phone') await hc.screenshot({ path: `${out}/today-home-card-${name}-${theme}.png` });
-  await hc.locator('[data-home-open]').click();
+  if (name === 'pc') {
+    await hc.waitFor();
+    assert.equal(await text(hc.locator('[data-home-week]')), c.text);
+    assert.equal(await text(hc.locator('[data-home-label]')), c.waiting.label);
+    assert.equal(await text(hc.locator('[data-home-meta]')), `${c.waiting.age_text} · ${c.waiting.interval_text}`);
+    assert.equal(await hc.locator('[data-home-hidden]').count(), 0);
+    assert.equal(await hc.locator('[data-home-15]').getAttribute('href'), '/home/pick?min=15');
+    assert.equal(await text(hc.locator('[data-home-15]')), '15 minutes');
+    assert.equal(await hc.locator('[data-home-open]').getAttribute('href'), '/home');
+    const [hab, hom] = await Promise.all(['habits', 'home'].map((k) => page.locator(`[data-card="${k}"]`).boundingBox()));
+    assert.ok(hom.y > hab.y + hab.height - 1 && Math.abs(hom.x - hab.x) < 2, `${name}: the Home card under Habits (deploy 117: Health and Gym between)`);
+    await hc.locator('[data-home-open]').click();
+  } else {
+    // phones and tablets since 04.12.2026: a tile with the chore waiting, which opens Home
+    const tile = page.locator('[data-today-tiles] [data-tile="home"]');
+    assert.equal(await text(tile), `Home ${c.waiting.label}`, 'the Home tile');
+    assert.equal(await hc.isVisible(), false, `${name}: no Home card, its tile`);
+    await tile.click();
+  }
   await page.waitForURL(/\/home$/);
   await page.locator('[data-card="rows"]').waitFor();
   await page.evaluate(() => (window.__noReload = true));
@@ -3283,6 +3490,7 @@ async function checkHome(page, name, theme) {
   await page.goto(`${base}/`);
   await page.locator('[data-card="habits"]').waitFor();
   assert.equal(await page.locator('[data-card="home"]').count(), 0, 'no Home card without chores');
+  assert.equal(await page.locator('[data-tile="home"]').count(), 0, 'and no Home tile');
   await standinPost('/standin/reset');
   await page.goto(`${base}/`);
 }
@@ -5534,9 +5742,10 @@ async function checkMoreHome(page, name, theme) {
   assert.equal(await page.locator('[data-back]').getAttribute('aria-label'), 'Back to More');
   await page.locator('[data-back]').click();
   await page.waitForURL(/\/more$/);
-  // Today keeps its own Sign out
+  // Sign out is on More only since web 82 (it left Today's header)
   await page.goto(`${base}/`);
-  assert.equal(await page.getByRole('button', { name: 'Sign out' }).count(), 1);
+  await page.locator('[data-kcal-left]').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Sign out' }).count(), 0, 'Today: no Sign out (web 82)');
 }
 
 async function checkSearch(page, name, theme) {
@@ -6236,12 +6445,21 @@ async function checkCoachToday(page, name, theme) {
   assert.deepEqual(links.map((l) => l[0]), ['All coachings ›', 'Your goals ›']);
   assert.equal(links[0][1], '/coach');
   assert.equal(links[1][1], '/settings/coach');
-  // the place: phones after the Home card (and before Gratitude), the PC in the right column under the other cards
+  // the place: the PC in the right column under the other cards, after Home and before Gratitude; phones and tablets (since
+  // 04.12.2026) a Coach tile, which opens the card in place after the tiles
   const box = async (s) => page.locator(s).first().boundingBox();
-  const [bh, bc, bg, bn, bd] = await Promise.all(['[data-card="home"]', '[data-card="coach"]', '[data-card="gratitude"]', '[data-card="needs"]', '[data-card="timeline"]'].map(box));
-  assert.ok(bh && bc && bg, 'the Home, Coach and Gratitude cards are there');
-  assert.ok(bh.y + bh.height <= bc.y + 1 && bc.y + bc.height <= bg.y + 1, `${name}: Home, then Coach, then Gratitude`);
-  if (pc) assert.ok(Math.abs(bc.x - bn.x) < 2 && bc.x > bd.x + bd.width - 1, 'pc: the Coach card in the right column');
+  if (pc) {
+    const [bh, bc, bg, bn, bd] = await Promise.all(['[data-card="home"]', '[data-card="coach"]', '[data-card="gratitude"]', '[data-card="needs"]', '[data-card="timeline"]'].map(box));
+    assert.ok(bh && bc && bg, 'the Home, Coach and Gratitude cards are there');
+    assert.ok(bh.y + bh.height <= bc.y + 1 && bc.y + bc.height <= bg.y + 1, `${name}: Home, then Coach, then Gratitude`);
+    assert.ok(Math.abs(bc.x - bn.x) < 2 && bc.x > bd.x + bd.width - 1, 'pc: the Coach card in the right column');
+  } else {
+    assert.equal(await card.isVisible(), false, `${name}: the Coach card waits behind its tile`);
+    await page.locator('[data-today-tiles] [data-tile="coach"]').click();
+    await card.waitFor();
+    const [bt, bc] = await Promise.all(['[data-today-tiles]', '[data-card="coach"]'].map(box));
+    assert.ok(bt.y + bt.height <= bc.y + 1, `${name}: the Coach card after the tiles`);
+  }
   await shot('none');
   await checkWidth(page, 'today, coach none');
 
@@ -7098,8 +7316,7 @@ async function checkCompact(page, name, theme) {
   await f.getByRole('heading', { name: 'Today', exact: true }).waitFor();
   assert.equal(await f.locator('html.compact').count(), 1, 'the frame is compact');
   assert.ok(!(await f.locator('[data-places]').isVisible()), 'compact: no places');
-  assert.equal(await f.locator('form[action="/signout"] button').count(), 1, 'compact: Sign out is in the page');
-  assert.ok(!(await f.locator('form[action="/signout"] button').isVisible()), 'compact: Sign out hidden');
+  assert.equal(await f.locator('form[action="/signout"] button').count(), 0, 'compact: no Sign out on Today (it is on More since web 82)');
   assert.ok(await f.locator('[data-water]').isVisible(), 'compact: the day is there');
   if (width < 1100) {
     // the logging box sits at the frame's bottom edge, where the tab bar was (its outer part may reach past the edge by the bar's room)
@@ -7110,6 +7327,7 @@ async function checkCompact(page, name, theme) {
   // a tap saves in the frame (the form posts to this app's own origin)
   await f.getByRole('button', { name: `+ ${day.water.glass_ml} ml` }).click();
   await f.locator('[data-water]').getByText(`${grouped(day.water.ml + day.water.glass_ml)} / ${grouped(day.water.target_ml)} ml`).waitFor();
+  await f.locator('[data-fresh]').first().waitFor({ state: 'attached' }); // saved, not only shown with the tap (web 80)
   // a link in the frame (no ?compact on it) stays compact
   await f.getByRole('link', { name: 'Food day' }).click(); // the rail's Food link (hidden here) also leads to /food
   await hub.frames().find((x) => x.parentFrame()).waitForURL(`${base}/food`);
@@ -7215,6 +7433,10 @@ for (const theme of ['dark', 'light']) {
       await checkReviewChange(page, name, theme);
     }
     await checkWidth(page, 'today');
+    if (only('layout')) {
+      await checkTodayLayout(page, name, theme);
+      console.log(`today's phone layout: morning card, folded meals, tiles, the lit tab ${name} ${theme}: checks passed`);
+    }
     if (only('todayparts')) {
       await checkTodayParts(page, name, theme);
       console.log(`today's food rows, chip boxes, suggestions ${name} ${theme}: checks passed`);
@@ -7341,7 +7563,7 @@ for (const theme of ['dark', 'light']) {
       console.log(`core down, door off, next ${name} ${theme}: checks passed`);
     }
     if (name === 'phone' && theme === 'dark') {
-      await page.goto(`${base}/`); // Today's Sign out (an area run alone may end on a page without one, e.g. SHOOT_ONLY=health)
+      await page.goto(`${base}/more`); // Sign out is on More (web 82)
       await page.getByRole('button', { name: 'Sign out' }).click();
       await page.getByRole('button', { name: 'Sign in' }).waitFor();
       console.log('sign-out: back on the sign-in page');

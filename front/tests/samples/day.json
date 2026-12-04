@@ -529,7 +529,8 @@
     "v1": null,
     "v2": null,
     "at": "2026-11-15T22:20:00+01:00",
-    "last_at": null
+    "last_at": null,
+    "last_value": null
    },
    {
     "row": "wake",
@@ -542,7 +543,8 @@
     "v1": null,
     "v2": null,
     "at": "2026-11-16T05:40:00+01:00",
-    "last_at": null
+    "last_at": null,
+    "last_value": null
    },
    {
     "row": "weight",
@@ -555,7 +557,12 @@
     "v1": 82.4,
     "v2": null,
     "at": "2026-11-16T05:45:00+01:00",
-    "last_at": null
+    "last_at": null,
+    "last_value": {
+     "v1": 82.6,
+     "v2": null,
+     "day": "2026-11-15"
+    }
    },
    {
     "row": "sugar",
@@ -568,7 +575,12 @@
     "v1": 94,
     "v2": null,
     "at": "2026-11-16T05:55:00+01:00",
-    "last_at": null
+    "last_at": null,
+    "last_value": {
+     "v1": 96,
+     "v2": null,
+     "day": "2026-11-14"
+    }
    },
    {
     "row": "bp_morning",
@@ -581,7 +593,12 @@
     "v1": 118,
     "v2": 76,
     "at": "2026-11-16T06:00:00+01:00",
-    "last_at": null
+    "last_at": null,
+    "last_value": {
+     "v1": 128,
+     "v2": 82,
+     "day": "2026-11-15"
+    }
    },
    {
     "row": "bp_evening",
@@ -594,7 +611,8 @@
     "v1": null,
     "v2": null,
     "at": null,
-    "last_at": null
+    "last_at": null,
+    "last_value": null
    }
   ],
   "habits": [

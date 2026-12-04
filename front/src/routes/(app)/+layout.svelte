@@ -8,6 +8,17 @@
 
   let { children }: LayoutProps = $props();
 
+  // Web 83 (04.12.2026, the phone layout): a tap on the lit tab, on its own page, scrolls to the top and reads the page again (the
+  // home-screen app has no reload); with a save on its way it only scrolls, so the save's answer is not read over.
+  function again(event: MouseEvent) {
+    const a = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[data-place]');
+    if (!a || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (a.pathname !== page.url.pathname || a.search !== page.url.search) return;
+    event.preventDefault();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!savesInFlight()) void invalidateAll();
+  }
+
   // Web 68: a page that takes longer than about 150 ms to come shows a thin bar at the top (app.css, .loading-bar), so a tap on a
   // slow phone network is seen to have done something. app.html starts the page's read when the finger goes down (preload "tap").
   let slow = $state(false);
@@ -87,9 +98,9 @@
     data-chrome
   >
     <span class="hidden px-2.5 pb-3 text-[15px] font-semibold tracking-tight desktop:block">Logger</span>
-    <a href="/" aria-current={here.tab === 'today' ? (page.url.pathname === '/' ? 'page' : 'true') : undefined} class="{tab} {here.tab === 'today' ? on : off}" data-place="today">Today</a>
-    <a href="/trends" aria-current={here.tab === 'trends' ? (page.url.pathname === '/trends' ? 'page' : 'true') : undefined} class="{tab} {here.tab === 'trends' ? on : off}" data-place="trends">Trends</a>
-    <a href="/library" aria-current={here.tab === 'library' ? (page.url.pathname === '/library' ? 'page' : 'true') : undefined} class="{tab} {here.tab === 'library' ? on : off}" data-place="library">Library</a>
+    <a href="/" aria-current={here.tab === 'today' ? (page.url.pathname === '/' ? 'page' : 'true') : undefined} class="{tab} {here.tab === 'today' ? on : off}" onclick={again} data-place="today">Today</a>
+    <a href="/trends" aria-current={here.tab === 'trends' ? (page.url.pathname === '/trends' ? 'page' : 'true') : undefined} class="{tab} {here.tab === 'trends' ? on : off}" onclick={again} data-place="trends">Trends</a>
+    <a href="/library" aria-current={here.tab === 'library' ? (page.url.pathname === '/library' ? 'page' : 'true') : undefined} class="{tab} {here.tab === 'library' ? on : off}" onclick={again} data-place="library">Library</a>
     <!-- The Spaces, on the PC only (phones and tablets find them under More). -->
     <span class="hidden px-2.5 pt-4 pb-1 text-xs font-medium tracking-wider text-muted uppercase desktop:block" data-rail-group>Spaces</span>
     {#each SPACES.filter((s) => s.href) as s (s.key)}
@@ -106,6 +117,7 @@
       href="/more"
       aria-current={here.atMore ? (page.url.pathname === '/more' ? 'page' : 'true') : here.tab === 'more' ? 'true' : undefined}
       class="{tab} {here.atMore ? on : here.tab === 'more' ? 'text-blue desktop:text-text desktop:hover:bg-panel2' : off}"
+      onclick={again}
       data-place="more">More</a
     >
   </nav>

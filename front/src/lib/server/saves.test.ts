@@ -442,6 +442,15 @@ describe('the scan sheet’s saves (deploy 90)', () => {
 
 
 describe('the Health page (deploy 92)', () => {
+  it('Today’s morning card (04.12.2026): the values typed, as a day row, answered with the fresh Today', () => {
+    expect(bodyFor('health_day', form({ day: '2026-12-04', weight: '82.4', bp_morning_1: '128', bp_morning_2: '82', key: KEY }), undefined, undefined, 'day')).toEqual({
+      day: '2026-12-04',
+      values: { weight: 82.4, bp_morning: [128, 82] },
+      key: KEY,
+      view: 'day',
+    });
+  });
+
   it('a day row: only the rows sent, numbers where the door wants numbers, blood pressure as [upper, lower], keyed', () => {
     const body = bodyFor(
       'health_day',
@@ -495,10 +504,10 @@ describe('the Health page (deploy 92)', () => {
     expect(SAVES.body_skip).toMatchObject({ path: '/body/skip', keyed: false });
   });
 
-  it('offers the Health page its saves and Undo; Not today stays Today’s', async () => {
+  it('offers the Health page its saves and Undo; Not today stays Today’s; Today has the day row for its morning card', async () => {
     expect(sorted(HEALTH_SAVES)).toEqual(sorted(['health_day', 'body', 'undo']));
     expect(TODAY_SAVES).toContain('body_skip');
-    expect(TODAY_SAVES).not.toContain('health_day');
+    expect(TODAY_SAVES).toContain('health_day');
     expect(TODAY_SAVES).not.toContain('body');
     const { door, seen } = net();
     await runSave(door, SESSION, 'health_day', form({ day: '2026-11-15', mood: '4', key: KEY }), undefined, 'health');
