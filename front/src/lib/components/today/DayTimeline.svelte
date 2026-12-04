@@ -2,11 +2,15 @@
   import FoodEditor from '#lib/components/food/FoodEditor.svelte';
   import { timeline, type Cols, type Day, type Line } from '#lib/day.js';
   import { getToday } from '#lib/today.svelte.js';
+  import { itemsText, mealOpen } from '#lib/todaylayout.js';
 
   let { day }: { day: Day } = $props();
 
   const today = getToday();
   const blocks = $derived(timeline(day));
+  // The phone layout of 04.12.2026 (idea 3): on phones and tablets each meal is one line (its name, how many foods, its kcal) that
+  // opens its rows; a meal with a row just added or open opens by itself (src/lib/todaylayout.ts). The PC shows every row.
+  let chosen = $state<Record<string, boolean>>({});
 
   // Deploy 117: a meal's totals and its foods' numbers in the same four columns (protein, fat, carbs, kcal), right-aligned. The
   // widths are set once on the section (--cn a gram column, --ck the kcal one, --cg the gap between them, --ct the time) and the
@@ -39,8 +43,24 @@
     <p class="m-0 text-muted">Nothing logged {day.past ? 'on this day' : 'yet today'}.</p>
   {/if}
   {#each blocks as b (b.key)}
-    <!-- The meal's line: its label, and on the right its totals (the owner, 17.11.2026). -->
-    <div class="flex items-baseline justify-between gap-2 pt-2 pr-[9px] pl-0.5 text-xs font-medium text-muted desktop:pr-[13px]" data-meal-label>
+    {@const shown = mealOpen(b, chosen, today.fresh, today.open)}
+    <!-- Phones and tablets: the meal as one line that opens its rows (idea 3). -->
+    <button
+      type="button"
+      class="flex min-h-[52px] w-full cursor-pointer items-center gap-2.5 rounded-lg border border-line bg-panel px-3 text-left text-text hover:bg-panel2 desktop:hidden"
+      aria-expanded={shown}
+      onclick={() => (chosen = { ...chosen, [b.key]: !shown })}
+      data-meal-fold={b.key}
+    >
+      <span class="min-w-0 flex-1 font-medium">{b.label}</span>
+      <span class="text-xs text-muted">{itemsText(b)}</span>
+      {#if b.cols}<span class="num text-[13px]">{b.cols.kcal}</span>{/if}
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+        class="shrink-0 text-muted transition-transform {shown ? 'rotate-90' : ''}"><path d="M9 6l6 6-6 6"></path></svg
+      >
+    </button>
+    <!-- The meal's line: its label, and on the right its totals (the owner, 17.11.2026); on phones only while the meal is open. -->
+    <div class="flex items-baseline justify-between gap-2 pt-2 pr-[9px] pl-0.5 text-xs font-medium text-muted desktop:pr-[13px] {shown ? 'max-desktop:pt-0' : 'max-desktop:hidden'}" data-meal-label>
       <span class="tracking-[0.06em] uppercase">{b.label}</span>
       {#if b.cols}
         <span class="num {cols} text-[10.5px] desktop:text-xs" data-meal-cols
@@ -48,6 +68,7 @@
         >
       {/if}
     </div>
+    <div class="flex flex-col gap-1.5 {shown ? '' : 'max-desktop:hidden'}" data-meal-rows={b.key}>
     {#each b.lines as r (r.ref)}
       {@const fresh = today.fresh.has(r.ref)}
       {#if r.row && r.cols}
@@ -101,5 +122,6 @@
         </div>
       {/if}
     {/each}
+    </div>
   {/each}
 </section>

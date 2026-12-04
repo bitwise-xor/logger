@@ -54,7 +54,7 @@ const BEHAVIOUR: Record<string, Behaviour> = {
   usual_from_meal: { path: '/usual/from_meal', keyed: true, resend: true, replays: true, replaysUntick: true, unsure: false, slow: false, waitMs: 20_000, timeoutMs: 15_000, pages: ['/food'], core: 'once' },
   labeladd: { path: '/food/labeladd', keyed: true, resend: true, replays: true, replaysUntick: true, unsure: false, slow: false, waitMs: 20_000, timeoutMs: 15_000, pages: ['/'], core: 'once' },
   lookup: { path: '/lookup', keyed: false, resend: false, replays: false, replaysUntick: false, unsure: false, slow: true, waitMs: 65_000, timeoutMs: 60_000, pages: ['/', '/library'], core: 'none' },
-  health_day: { path: '/health/day', keyed: true, resend: true, replays: true, replaysUntick: true, unsure: false, slow: false, waitMs: 20_000, timeoutMs: 15_000, pages: ['/health'], core: 'once' },
+  health_day: { path: '/health/day', keyed: true, resend: true, replays: true, replaysUntick: true, unsure: false, slow: false, waitMs: 20_000, timeoutMs: 15_000, pages: ['/', '/health'], core: 'once' },
   body: { path: '/body', keyed: true, resend: true, replays: true, replaysUntick: true, unsure: false, slow: false, waitMs: 20_000, timeoutMs: 15_000, pages: ['/health'], core: 'once' },
   habit_day: { path: '/habit/day', keyed: true, resend: false, replays: false, replaysUntick: false, unsure: false, slow: false, waitMs: 20_000, timeoutMs: 15_000, pages: ['/habits'], core: 'never_replays' },
   habits_manage: { path: '/habits/manage', keyed: true, resend: true, replays: false, replaysUntick: false, unsure: false, slow: false, waitMs: 20_000, timeoutMs: 15_000, pages: ['/habits', '/library/habits'], core: 'none' },

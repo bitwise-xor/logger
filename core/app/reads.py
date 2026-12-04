@@ -145,7 +145,20 @@ def _value_row(r: dict) -> dict:
             "needs_review": bool(r["needs_review"])}
 
 
-def _health_card(d: dict, by_ref: dict) -> list:
+def _last_values(cur, the_day: date) -> dict:
+    """The Health card's row key -> the last value before the day, {"v1", "v2", "day"}, from the 90 days before (web item 78,
+    04.12.2026: Today's empty fields show it faded). The rows as todaypage.snapshot's health: the latest entry of a day wins."""
+    cur.execute("""SELECT t.name, m.period, m.value1, m.value2, m.day FROM measurements m JOIN log_types t ON t.id = m.type_id
+                   WHERE m.day < %s AND m.day >= %s AND t.name IN ('weight','bp','blood_sugar')
+                   ORDER BY m.day DESC, m.event_at DESC, m.id DESC""", (the_day, the_day - timedelta(days=90)))
+    out: dict = {}
+    for m in cur.fetchall():
+        k = {"weight": "weight", "blood_sugar": "sugar"}.get(m["name"]) or ("bp_evening" if m["period"] == "evening" else "bp_morning")
+        out.setdefault(k, {"v1": num(m["value1"]), "v2": num(m["value2"]), "day": iso(m["day"])})
+    return out
+
+
+def _health_card(d: dict, by_ref: dict, last: Optional[dict] = None) -> list:
     """The Health card's rows (Settings > Today page: shown ones, in the chosen order), each with the entry it edits. Twelve
     hours after the wake-up Woke up and Bed are for the next sleep (todaypage._next_sleep): no entry, the last time in last_at."""
     h, raw, prefs = d["health"], d["raw"], d["prefs"]
@@ -159,7 +172,8 @@ def _health_card(d: dict, by_ref: dict) -> list:
         item = {"row": key, "label": label, "sub": sub or None, "type": ltype, "period": period, "unit": unit or None, "ref": ref,
                 "v1": num(entry["value1"]) if entry and entry["kind"] == "measurement" else None,
                 "v2": num(entry["value2"]) if entry and entry["kind"] == "measurement" else None,
-                "at": iso(entry["at"]) if entry and entry["time_known"] else None, "last_at": None}
+                "at": iso(entry["at"]) if entry and entry["time_known"] else None, "last_at": None,
+                "last_value": (last or {}).get(key)}
         if key == "bed" and ref and not entry:  # the night's bed belongs to the day before: its time is the one Today found
             item["at"] = iso(raw["bed_at"])
         if key in ("wake", "bed") and raw["next_sleep"] and not ref:
@@ -292,6 +306,7 @@ def day(asked: Optional[date] = None) -> dict:
         values = _health_rows(cur, the_day)
         grat = {"count": gratitude.count(cur, the_day), "goal": gratitude.goal(cur)}
         happened = _happened(cur, [r["ref"] for r in d["review"]])
+        last = _last_values(cur, the_day)
     by_ref = {r["ref"]: r for r in values}
     rows = [(eaten.get(f["id"], (None, False)), _food_row(f, eaten)) for f in d["foods"]]
     rows += [((r["at"], r["time_known"]), _value_row(r)) for r in values]
@@ -317,7 +332,7 @@ def day(asked: Optional[date] = None) -> dict:
         "chips": {"again": [{"food_id": a["id"], "name": a["name"], "amount": num(a["amount"]), "unit": a["basis"]} for a in d["again"]],
                   "usual": _usual(d)},
         "rows": [r for _k, r in rows],
-        "health": _health_card(d, by_ref),
+        "health": _health_card(d, by_ref, last),
         "habits": [{"name": h["type_name"], "label": h["label"], "done": h["done"], "target": h["target"], "complete": bool(h["complete"]),
                     "avoid": h["type_name"] in d["avoid"], "last_tick": f"e{tick[h['type_name']]}" if h["type_name"] in tick else None}
                    for h in habits_shown(d)],

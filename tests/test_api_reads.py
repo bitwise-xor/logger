@@ -74,7 +74,8 @@ def test_an_empty_day_has_every_key(api, monkeypatch):
     assert d["gratitude"] == {"count": 0, "goal": gratitude.DEFAULT_GOAL}
     assert [h["row"] for h in d["health"]] == ["bed", "wake", "weight", "sugar", "bp_morning", "bp_evening"]
     assert all(h["ref"] is None and h["v1"] is None and h["at"] is None for h in d["health"])
-    assert all(set(h) == {"row", "label", "sub", "type", "period", "unit", "ref", "v1", "v2", "at", "last_at"} for h in d["health"])
+    assert all(set(h) == {"row", "label", "sub", "type", "period", "unit", "ref", "v1", "v2", "at", "last_at", "last_value"} for h in d["health"])
+    assert all(h["last_value"] is None for h in d["health"])
     assert all(set(h) == {"name", "label", "done", "target", "complete", "avoid", "last_tick"} for h in d["habits"])
     json.dumps(d)  # plain JSON values only
 
@@ -97,6 +98,29 @@ def test_food_and_health_rows_with_refs_nutrients_and_berlin_times(api):
     assert rows[f"e{up}"]["kind"] == "event" and rows[f"e{up}"]["type"] == "wake" and rows[f"e{up}"]["v1"] is None
     ats = [datetime.fromisoformat(r["at"]) for r in d["rows"]]
     assert ats == sorted(ats)  # in time order
+
+
+def test_the_health_rows_carry_the_last_value_before_the_day(api):
+    """Web item 78 (04.12.2026): Today's empty fields show the last value faded. The latest of an earlier day, 90 days back at most;
+    today's own entry is the row's value, not its last one; Bed and Woke up have none."""
+    old = lambda name, v1, v2, days, mins=0, period=None: owner_sql(
+        """INSERT INTO measurements (raw_id, type_id, day, event_at, time_known, value1, value2, period, extractor_version)
+           SELECT %s, id, log_day(now()) - %s, now() - make_interval(days => %s, mins => %s), true, %s, %s, %s, 'test'
+           FROM log_types WHERE name = %s RETURNING id""", raw(), days, days, mins, v1, v2, period, name)
+    old("weight", 83.0, None, 3)
+    old("weight", 82.6, None, 1, mins=60)
+    old("weight", 82.9, None, 1, mins=120)  # earlier on the same day: the later one wins
+    old("weight", 70.0, None, 120)  # too old, and older anyway
+    old("bp", 128, 82, 2, period="morning")
+    old("bp", 135, 88, 1, period="evening")
+    old("blood_sugar", 96, None, 200)  # more than 90 days back: none
+    measurement("weight", 82.4, minutes_ago=30)  # today's: the row's value
+    d = today_json(api)
+    h = {x["row"]: x for x in d["health"]}
+    assert h["weight"]["v1"] == 82.4 and h["weight"]["last_value"] == {"v1": 82.6, "v2": None, "day": (day() - timedelta(days=1)).isoformat()}
+    assert h["bp_morning"]["last_value"] == {"v1": 128, "v2": 82, "day": (day() - timedelta(days=2)).isoformat()}
+    assert h["bp_evening"]["last_value"] == {"v1": 135, "v2": 88, "day": (day() - timedelta(days=1)).isoformat()}
+    assert h["sugar"]["last_value"] is None and h["bed"]["last_value"] is None and h["wake"]["last_value"] is None
 
 
 def test_the_totals_are_the_sum_of_the_rows_and_the_meals(api):

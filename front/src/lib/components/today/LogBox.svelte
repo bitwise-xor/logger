@@ -5,10 +5,14 @@
   import { tabStorage, takeWords } from '#lib/recent.js';
   import { lastAmount, moved, picked, suggest, typedPart, type Suggestion } from '#lib/suggest.js';
   import { getToday } from '#lib/today.svelte.js';
+  import { forDay } from '#lib/todaylayout.js';
   import { afterNavigate } from '$app/navigation';
   import { onMount, tick } from 'svelte';
 
   const today = getToday();
+  // Web 79 (04.12.2026): on an earlier day the box says which day a line goes to (Today.log puts the date in front); × goes back
+  // to today's page. Scan logs for now only, so it is left out there.
+  const tag = $derived(today.day ? forDay(today.day) : null);
   let sheet = $state<ScanSheet | null>(null);
 
   // Voice (deploy 90, as app.'s microphone): only where the browser can turn speech into text; the words land in the box, to
@@ -247,8 +251,20 @@
     class="pointer-events-auto m-0 flex flex-col gap-1 border-t border-line bg-bg px-3.5 pt-2 pb-1.5 desktop:order-1 desktop:border-0 desktop:bg-transparent desktop:p-0"
     onsubmit={submit}
   >
+    {#if tag}
+      <div class="flex items-center gap-2" data-log-day>
+        <span class="inline-flex items-center gap-1 rounded-chip bg-amber-bg py-0.5 pr-0.5 pl-2 text-[13px] font-medium text-amber"
+          >{tag}<a href="/" aria-label="Log for today instead" class="inline-flex size-8 items-center justify-center text-amber no-underline" data-log-day-off
+            ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"
+              ><path d="M6 6l12 12M18 6L6 18"></path></svg
+            ></a
+          ></span
+        >
+        <span class="text-xs text-muted">what you log goes to this day</span>
+      </div>
+    {/if}
     <div class="flex items-end gap-2">
-      <label for="log-text" class="sr-only">What to log</label>
+      <label for="log-text" class="sr-only">{tag ? `What to log, ${tag}` : 'What to log'}</label>
       <div class="relative flex min-w-0 flex-1">
       <textarea
         bind:this={field}
@@ -269,7 +285,7 @@
         onfocus={loadFoods}
         oninput={typed}
         onblur={closeList}
-        class="min-h-11 w-full min-w-0 flex-1 resize-none rounded-lg border border-line bg-panel px-3 py-[9px] text-base leading-6 text-text placeholder:text-muted focus-visible:border-blue focus-visible:outline-none tablet:text-sm"
+        class="min-h-11 w-full min-w-0 flex-1 resize-none rounded-lg border {tag ? 'border-amber' : 'border-line'} bg-panel px-3 py-[9px] text-base leading-6 text-text placeholder:text-muted focus-visible:border-blue focus-visible:outline-none tablet:text-sm"
       ></textarea>
       {#if wide}{@render list()}{/if}
       </div>
@@ -290,6 +306,7 @@
           >
         </button>
       {/if}
+      {#if !tag}
       <button
         type="button"
         aria-label="Scan"
@@ -303,6 +320,7 @@
         >
         <span class="hidden font-medium tablet:inline">Scan</span>
       </button>
+      {/if}
       <button
         type="submit"
         class="h-11 shrink-0 cursor-pointer rounded-lg border-0 bg-text px-[18px] font-medium text-bg">Log</button

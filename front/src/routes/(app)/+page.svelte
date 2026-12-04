@@ -12,6 +12,8 @@
   import NeedsCard from '#lib/components/today/NeedsCard.svelte';
   import ProblemCard from '#lib/components/ProblemCard.svelte';
   import LogBox from '#lib/components/today/LogBox.svelte';
+  import TodayTiles from '#lib/components/today/TodayTiles.svelte';
+  import { healthFirst } from '#lib/todaylayout.js';
   import { todayFields } from '#lib/coach.js';
   import { pollWhileWorking } from '#lib/coachpoll.svelte.js';
   import DaySwitch from '#lib/components/food/DaySwitch.svelte';
@@ -55,6 +57,12 @@
   // Web 69: Today for an earlier day (?day=): the day switch under the heading (the Food space's, DaySwitch), and on an earlier day
   // a line that says what is left out and "Back to today" (src/lib/day.ts says what an earlier day shows).
   const links = $derived(day ? todayDayLinks(day) : null);
+  // The phone layout of 04.12.2026 (src/lib/todaylayout.ts): the Health card under Needs you in the morning (idea 1); on phones and
+  // tablets Gym, Home, Coach and Gratitude as tiles (idea 4), the Coach tile opening its card in place (one with a coaching
+  // working, done or failed is shown as a card anyway).
+  const first = $derived(day ? healthFirst(day) : false);
+  let coachOpen = $state(false);
+  const coachTile = $derived(!!coach && coach.state === 'none' && !coachOpen);
 </script>
 
 <svelte:head><title>{day?.past ? `${daysAgo(day)} · Logger` : 'Today · Logger'}</title></svelte:head>
@@ -88,14 +96,15 @@
 {/if}
 
 <!-- Without the day (the door off, the core down) there is nothing to log into: the box waits for the page to load again. An earlier
-     day has no box either (Web 69): what is logged goes to today. -->
-{#if day && !day.past}<LogBox />{/if}
+     day has the box since 04.12.2026 (web 79): it says "for Thu 03.12." and the line goes to that day. -->
+{#if day}<LogBox />{/if}
 
 {#if !day}
   <ProblemCard kind={data.problem ?? 'trouble'} appHref="{data.appUrl}/web/" />
 {:else}
   <!-- Phones: one column in the order below (order-*): Needs you, Energy, the chips, Your day, Habits, Health, Gym, Home, Coach,
-       Gratitude (the owner, 17.11.2026). The PC: the chips and the day on the left, taking all the room the right column leaves; on
+       Gratitude (the owner, 17.11.2026); since 04.12.2026 Health under Needs you in the morning, and on phones and tablets Gym,
+       Home, Coach and Gratitude as tiles after Health (the phone layout, src/lib/todaylayout.ts). The PC: the chips and the day on the left, taking all the room the right column leaves; on
        the right, top to bottom, Needs you, Energy, Habits, Health, Gym, Home, Coach and Gratitude. The two column boxes are
        display: contents on phones, so their cards join one list. -->
   <main class="flex flex-col gap-3 desktop:flex-row desktop:items-start desktop:gap-5">
@@ -107,14 +116,15 @@
       <div class="order-1 empty:hidden desktop:order-none"><NeedsCard {day} appUrl={data.appUrl} /></div>
       <div class="order-2 empty:hidden desktop:order-none"><EnergyCard {day} {foodHref} /></div>
       <div class="order-5 empty:hidden desktop:order-none"><HabitsCard {day} /></div>
-      <div class="order-6 empty:hidden desktop:order-none"><HealthCard {day} /></div>
+      <div class="{first ? 'order-1' : 'order-6'} empty:hidden desktop:order-none"><HealthCard {day} /></div>
+      <div class="order-7 empty:hidden desktop:hidden"><TodayTiles {day} gratitudeHref="{data.appUrl}/web/gratitude" coach={coachTile} openCoach={() => (coachOpen = true)} /></div>
       <!-- the Gym card (deploy 96) and the Home card (deploy 99) -->
-      <div class="order-7 empty:hidden desktop:order-none"><GymCard {day} /></div>
-      <div class="order-8 empty:hidden desktop:order-none"><HomeCard {day} /></div>
+      <div class="order-7 empty:hidden max-desktop:hidden desktop:order-none"><GymCard {day} /></div>
+      <div class="order-8 empty:hidden max-desktop:hidden desktop:order-none"><HomeCard {day} /></div>
       <!-- the Coach card (deploy 109); none when Settings hides it (day.coach null) -->
-      <div class="order-9 empty:hidden desktop:order-none">{#if coach}<CoachDayCard card={coach} run={today.coach} fields={todayFields(coach)} start={(f) => void today.startCoach(f)} {lookAgain} appUrl={data.appUrl} title={coach.title} links />{/if}</div>
+      <div class="order-9 empty:hidden desktop:order-none {coachTile ? 'max-desktop:hidden' : ''}">{#if coach}<CoachDayCard card={coach} run={today.coach} fields={todayFields(coach)} start={(f) => void today.startCoach(f)} {lookAgain} appUrl={data.appUrl} title={coach.title} links />{/if}</div>
       <!-- the Gratitude card (at app.); none when Settings > Today page hides it (deploy 111: day.shown.gratitude false) -->
-      <div class="order-10 empty:hidden desktop:order-none">{#if gratitudeShown(day)}<GratitudeLink {day} href="{data.appUrl}/web/gratitude" />{/if}</div>
+      <div class="order-10 empty:hidden max-desktop:hidden desktop:order-none">{#if gratitudeShown(day)}<GratitudeLink {day} href="{data.appUrl}/web/gratitude" />{/if}</div>
     </div>
   </main>
 {/if}
