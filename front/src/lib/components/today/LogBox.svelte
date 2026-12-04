@@ -254,7 +254,7 @@
     {#if tag}
       <div class="flex items-center gap-2" data-log-day>
         <span class="inline-flex items-center gap-1 rounded-chip bg-amber-bg py-0.5 pr-0.5 pl-2 text-[13px] font-medium text-amber"
-          >{tag}<a href="/" aria-label="Log for today instead" class="inline-flex size-8 items-center justify-center text-amber no-underline" data-log-day-off
+          >{tag}<a href="/" aria-label="Log for today instead" class="-my-1.5 inline-flex size-11 items-center justify-center text-amber no-underline desktop:my-0 desktop:size-8" data-log-day-off
             ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"
               ><path d="M6 6l12 12M18 6L6 18"></path></svg
             ></a

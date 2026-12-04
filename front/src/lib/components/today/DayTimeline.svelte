@@ -44,13 +44,15 @@
   {/if}
   {#each blocks as b (b.key)}
     {@const shown = mealOpen(b, chosen, today.fresh, today.open)}
-    <!-- Phones and tablets: the meal as one line that opens its rows (idea 3). -->
+    <!-- Phones and tablets: the meal as one line that opens its rows (idea 3). An open meal stays open through a read of the page, so
+         it does not hold the read back on coming back to the app (src/lib/comeback.ts); a row open in it still does. -->
     <button
       type="button"
       class="flex min-h-[52px] w-full cursor-pointer items-center gap-2.5 rounded-lg border border-line bg-panel px-3 text-left text-text hover:bg-panel2 desktop:hidden"
       aria-expanded={shown}
       onclick={() => (chosen = { ...chosen, [b.key]: !shown })}
       data-meal-fold={b.key}
+      data-survives-reload
     >
       <span class="min-w-0 flex-1 font-medium">{b.label}</span>
       <span class="text-xs text-muted">{itemsText(b)}</span>

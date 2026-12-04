@@ -132,7 +132,7 @@ export class Today extends Answers implements FoodHost {
     const id = ++this.#lines;
     this.reading = [...this.reading, { id, at: hm(new Date().toISOString()), text: readingText(words) }];
     try {
-      const fields = { text: words, key: k };
+      const fields = { ...this.extra('log'), text: words, key: k };
       const sent = await this.saver.send<SaveAnswer>('log', fields);
       if (sent.kind === 'problem') this.#keys.remember(words, k);
       else if (sent.kind === 'answer') this.#keys.forget(words);

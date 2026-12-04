@@ -81,6 +81,8 @@
 
   const field =
     'h-11 w-full min-w-0 rounded-lg border border-line bg-panel px-3 text-base text-text placeholder:text-muted/80 desktop:h-9 desktop:text-sm num';
+  // the morning card's fields: a fixed width beside their label (not `field`'s w-full, which would squeeze the label on a phone)
+  const cell = 'h-11 shrink-0 rounded-lg border border-line bg-panel px-3 text-base text-text placeholder:text-muted/80 desktop:h-9 desktop:text-sm num';
   const btn = 'min-h-11 cursor-pointer rounded-lg px-4 font-medium disabled:opacity-60 desktop:min-h-9';
 </script>
 
@@ -182,11 +184,11 @@
               {#if hint}<span class="text-xs text-muted" data-health-last>{hint.line}</span>{:else if h.sub}<span class="text-xs text-muted">{h.sub}</span>{/if}
             </label>
             {#if pair(h)}
-              <input id="hm-{h.row}" name="{h.row}_1" inputmode="numeric" aria-label="{h.label}, upper" placeholder={hint?.v1 || 'upper'} class="{field} w-[4.5rem]" oninput={advance} data-bp-upper />
+              <input id="hm-{h.row}" name="{h.row}_1" inputmode="numeric" aria-label="{h.label}, upper" placeholder={hint?.v1 || 'upper'} class="{cell} w-[4.5rem]" oninput={advance} data-bp-upper />
               <span class="text-muted">/</span>
-              <input name="{h.row}_2" inputmode="numeric" aria-label="{h.label}, lower" placeholder={hint?.v2 || 'lower'} class="{field} w-[4.5rem]" />
+              <input name="{h.row}_2" inputmode="numeric" aria-label="{h.label}, lower" placeholder={hint?.v2 || 'lower'} class="{cell} w-[4.5rem]" />
             {:else}
-              <input id="hm-{h.row}" name={h.row} inputmode="decimal" placeholder={hint?.v1 ?? ''} class="{field} w-24" />
+              <input id="hm-{h.row}" name={h.row} inputmode="decimal" placeholder={hint?.v1 ?? ''} class="{cell} w-24" />
               <span class="w-11 text-[13px] text-muted">{h.unit ?? ''}</span>
             {/if}
           </div>
