@@ -9,7 +9,8 @@ then, for every route but the sign-in, the owner's session as "Authorization: Be
 front end, migration 031; a session of app. never works here and the reverse). A session renews like a page view (30 days
 from its last use); the end comes back in the X-Session-Expires header. Every answer is JSON with "v": 1, never cached.
 The reads are reads.py; the saves call the same functions as the live forms (webactions, webfood, logbook, webundo, webheld, gym, home,
-coach, weblabs, websettings). One route answers a file instead of JSON (POST /export, deploy 110; route's download)."""
+coach, weblabs, websettings). Two routes answer a file instead of JSON (POST /export, deploy 110, and GET /food/photo, the meal
+photos of 07.12.2026; route's download)."""
 import hashlib
 import hmac
 import json
@@ -22,7 +23,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from . import auth, body as tape, coach, coachpage, export, foodpage, gym, gympage, habitspage, healthpage, home as homelib, hubtools, insightspage, labelread, labspage, logbook, mealnotes, nudges, privateline, reads, settingspage, trendspage, uiprefs, usagepage, web, webactions, webentry, webfood, webhabits, webheld, weblabs, webpush, websettings, webundo, weekpage
+from . import auth, body as tape, coach, coachpage, export, foodpage, gym, gympage, habitspage, healthpage, home as homelib, hubtools, insightspage, labelread, labspage, logbook, mealnotes, mealphotos, nudges, privateline, reads, settingspage, trendspage, uiprefs, usagepage, web, webactions, webentry, webfood, webhabits, webheld, weblabs, webpush, websettings, webundo, weekpage
 from . import faults
 from .ai.provider import ProviderError
 from .config import FRONT_TOKEN
@@ -105,22 +106,24 @@ class Download:
     """A file instead of JSON (deploy 110, POST /export's ZIP): only a route registered with download=True may answer one; from any
     other route it is a server error, so no other answer can ever leave the door as anything but the JSON of reply()."""
 
-    def __init__(self, data: bytes, media_type: str, filename: str):
-        self.data, self.media_type, self.filename = data, media_type, filename
+    def __init__(self, data: bytes, media_type: str, filename: str, inline: bool = False):
+        self.data, self.media_type, self.filename, self.inline = data, media_type, filename, inline
 
     def response(self, session) -> Response:
-        headers = {**_HEADERS, "Content-Disposition": f'attachment; filename="{self.filename}"'}
+        how = "inline" if self.inline else "attachment"  # inline: a meal photo, shown by the page (07.12.2026)
+        headers = {**_HEADERS, "Content-Disposition": f'{how}; filename="{self.filename}"'}
         if session and session.get("expires_at"):
             headers["X-Session-Expires"] = session["expires_at"].astimezone(timezone.utc).isoformat()
         return Response(self.data, media_type=self.media_type, headers=headers)
 
 
-def route(path: str, method: str, signed_in: bool = True, photos: bool = False, download: bool = False):
+def route(path: str, method: str, signed_in: bool = True, photos: bool = False, download: bool = False, upload=None):
     """Register a door route: fn(request, body, session) -> dict (or (dict, status)), run off the event loop. The checks of the
     module's docstring come first; a Refused becomes its JSON error; any other error a plain 500 (the kind goes to the log,
     never what was sent). photos: the body is multipart with one to three photos (body = {"photos": [(type, bytes)]}, see
     _photos), not JSON; only this route may be larger than MAX_BODY (deploy 89, the label photo). download: fn may answer a
-    Download (bytes, no-store, after the same checks); its errors are JSON as everywhere (deploy 110, POST /export)."""
+    Download (bytes, no-store, after the same checks); its errors are JSON as everywhere (deploy 110, POST /export). upload: as
+    photos, with this module's own reader of the multipart body (07.12.2026: _meal_photo, the meal photos)."""
     def wrap(fn):
         async def handler(request: Request):
             if not (door_open() and from_inside(request) and token_ok(request)):
@@ -132,9 +135,9 @@ def route(path: str, method: str, signed_in: bool = True, photos: bool = False, 
                 if not session:
                     return error(401, "signed_out", "Sign in first.")
             body: dict = {}
-            if photos:
+            if photos or upload:
                 try:
-                    body = await _photos(request)
+                    body = await (upload or _photos)(request)
                 except Refused as e:
                     return error(e.status, e.code, e.message)
             elif method in ("POST", "DELETE"):
@@ -191,22 +194,8 @@ async def _photos(request: Request) -> dict:
         raise big
     if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
         raise Refused(400, "bad_request", "Send the photos as multipart/form-data, in the field photo.")
-    seen = 0
-
-    async def receive():
-        nonlocal seen
-        msg = await request.receive()
-        seen += len(msg.get("body", b""))
-        if seen > MAX_PHOTO_BODY:
-            raise _TooLarge
-        return msg
-
-    try:
-        form = await Request(request.scope, receive).form(max_files=labelread.MAX_PHOTOS + 1, max_fields=10)
-    except _TooLarge:
-        raise big from None
-    except Exception:  # noqa: BLE001 - a body that is not readable multipart, or five files or more
-        raise Refused(400, "bad_request", f"Send one to {labelread.MAX_PHOTOS} photos in the field photo.") from None
+    form = await _multipart(request, MAX_PHOTO_BODY, labelread.MAX_PHOTOS + 1, big,
+                       f"Send one to {labelread.MAX_PHOTOS} photos in the field photo.")
     try:
         files = form.getlist("photo")
         if not files or not all(hasattr(f, "read") for f in files):
@@ -225,6 +214,68 @@ async def _photos(request: Request) -> dict:
                 raise Refused(400, "bad_request", "A photo is empty.")
             out.append((kind, data))
         return {"photos": out}
+    finally:
+        await form.close()
+
+
+async def _multipart(request: Request, limit: int, max_files: int, big: Refused, unreadable: str):
+    """The multipart form of the request, read with the body cut off past `limit` bytes (also without a Content-Length): Refused
+    `big` when it is larger, 400 bad_request `unreadable` when it is not readable multipart or has more than max_files files."""
+    seen = 0
+
+    async def receive():
+        nonlocal seen
+        msg = await request.receive()
+        seen += len(msg.get("body", b""))
+        if seen > limit:
+            raise _TooLarge
+        return msg
+
+    try:
+        return await Request(request.scope, receive).form(max_files=max_files, max_fields=10)
+    except _TooLarge:
+        raise big from None
+    except Exception:  # noqa: BLE001 - a body that is not readable multipart, or too many files
+        raise Refused(400, "bad_request", unreadable) from None
+
+
+# A meal photo's body (07.12.2026, mealphotos.py): multipart/form-data with the fields day (yyyy-mm-dd), meal (1, 2, …), taken_at
+# (ISO 8601 with its offset, or empty) and two files: photo (the JPEG of at most 3000 px, at most 8 MB) and preview (about 400 px).
+MAX_MEAL_PHOTO_BODY = mealphotos.MAX_BYTES + mealphotos.MAX_PREVIEW_BYTES + MAX_BODY
+
+
+async def _meal_photo(request: Request) -> dict:
+    """-> {"day", "meal", "taken_at", "photo": bytes, "preview": bytes}, or a Refused: 400 bad_request (not multipart, a field or
+    file missing or not right, a type other than JPEG), 413 too_large (the photo over 8 MB, the body over MAX_MEAL_PHOTO_BODY).
+    The files are checked again by mealphotos (JPEG, pixels) before anything is kept."""
+    big = Refused(413, "too_large", f"The photo is too large: at most {mealphotos.MAX_BYTES // (1024 * 1024)} MB.")
+    try:
+        sent = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        sent = 0
+    if sent > MAX_MEAL_PHOTO_BODY:
+        raise big
+    if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
+        raise Refused(400, "bad_request", "Send the photo as multipart/form-data, in the fields photo and preview.")
+    form = await _multipart(request, MAX_MEAL_PHOTO_BODY, 3, big, "Send one photo and its preview, in the fields photo and preview.")
+    try:
+        out: dict = {}
+        for name in ("day", "meal", "taken_at"):
+            v = form.get(name)
+            if v is not None and not isinstance(v, str):
+                raise Refused(400, "bad_request", f"{name} must be text.")
+            out[name] = (v or "").strip()
+        for name, limit in (("photo", mealphotos.MAX_BYTES), ("preview", mealphotos.MAX_PREVIEW_BYTES)):
+            files = form.getlist(name)
+            if len(files) != 1 or not hasattr(files[0], "read"):
+                raise Refused(400, "bad_request", f"Send one {name} file.")
+            if (files[0].content_type or "").split(";")[0].strip().lower() != "image/jpeg":
+                raise Refused(400, "bad_request", "A meal photo must be a JPEG.")
+            data = await files[0].read(limit + 1)
+            if len(data) > limit:
+                raise big
+            out[name] = data
+        return out
     finally:
         await form.close()
 
@@ -637,6 +688,70 @@ def food_meal_note(_request, body, session):
         today = c.execute("SELECT log_day(now()) AS d").fetchone()["d"]
     out = _work(lambda: mealnotes.save(the_day, meal, note or "", today))
     return saved(session, out, {**body, "view_day": body.get("view_day") or the_day.isoformat()}, view="food")
+
+
+# ---- meal photos (07.12.2026, mealphotos.py) ---------------------------------------------------------------------------------
+# A photo on a meal as a memory aid: added (multipart), shown (the full photo or its preview, to the signed-in owner only, through
+# the front end at logger.), deleted. No Undo: the page asks before a delete. Nothing of it goes to the MCP connector, the Google
+# Sheet or the AI.
+
+def _photo_id(raw) -> int:
+    if isinstance(raw, str) and raw.isdigit() and len(raw) <= 12:
+        raw = int(raw)
+    if not isinstance(raw, int) or isinstance(raw, bool) or raw <= 0:
+        raise Refused(400, "bad_request", "id must be the photo's id (a number).")
+    return raw
+
+
+@route("/food/photo", "POST", upload=_meal_photo)
+def food_photo_add(_request, body, _session):
+    """A photo on meal `meal` of `day` (multipart, _meal_photo): kept with its preview, at most 4 on a meal, for a day not older than
+    90 days. -> {"outcome": "changed", "head", "photo"} or {"outcome": "rejected", "reason"}; a photo that is not a JPEG this can
+    read, or too large in pixels, is a 400."""
+    try:
+        the_day = date.fromisoformat(body["day"])
+    except ValueError:
+        raise Refused(400, "bad_request", "day must be yyyy-mm-dd.") from None
+    if not (body["meal"].isdigit() and 1 <= int(body["meal"]) <= 20):
+        raise Refused(400, "bad_request", "meal must be a meal's number (1, 2, …).")
+    taken = None
+    if body["taken_at"]:
+        try:
+            taken = datetime.fromisoformat(body["taken_at"][:40])
+        except ValueError:
+            raise Refused(400, "bad_request", "taken_at must be an ISO 8601 time.") from None
+        if taken.tzinfo is None:
+            raise Refused(400, "bad_request", "taken_at must have its offset (e.g. +01:00).")
+    try:
+        out = mealphotos.add(the_day, int(body["meal"]), body["photo"], body["preview"], taken, _today())
+    except mealphotos.BadPhoto as e:
+        raise Refused(400, "bad_request", str(e)) from None
+    if out["outcome"] == "changed":
+        out = {**out, "photo": reads.photo(out["photo"])}
+    return out
+
+
+@route("/food/photo", "GET", download=True)
+def food_photo(request, _body, _session):
+    """?id= the photo, ?size=full (the default) or preview: the JPEG, inline. 404 no_photo (no such photo), 404 photo_removed (the
+    full photo was deleted after 90 days; its preview stays)."""
+    pid = _photo_id(request.query_params.get("id", ""))
+    size = request.query_params.get("size", "") or "full"
+    if size not in ("full", "preview"):
+        raise Refused(400, "bad_request", "size must be full or preview.")
+    try:
+        row, data = mealphotos.read(pid, size)
+    except LookupError as e:
+        if str(e) == "removed":
+            raise Refused(404, "photo_removed", f"The full photo was removed {mealphotos.KEEP_DAYS} days after its day; the small preview stays.") from None
+        raise Refused(404, "no_photo", "That photo is not there any more.") from None
+    return Download(data, "image/jpeg", f"meal-{row['day'].isoformat()}-{pid}{'-small' if size == 'preview' else ''}.jpg", inline=True)
+
+
+@route("/food/photo/delete", "POST")
+def food_photo_delete(_request, body, _session):
+    """{"id"}: the photo, its preview and its row deleted for good. -> changed, or rejected when it is not there any more."""
+    return mealphotos.delete(_photo_id(body.get("id")))
 
 
 @route("/undo", "POST")

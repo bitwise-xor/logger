@@ -36,3 +36,7 @@ INTERNAL_HOST = os.environ.get("INTERNAL_HOST", "logger-core").strip().lower()
 # The new front end's service token for the JSON door /api/v1 (api.py, 16.11.2026): its server sends it with every call from
 # inside Docker. The owner types it into .env; unset or shorter than 32 characters, the whole door answers 404.
 FRONT_TOKEN = os.environ.get("FRONT_TOKEN", "").strip()
+
+# Meal photos (07.12.2026, mealphotos.py): the folder the photo files are kept in, mounted into the core (compose.yaml). The
+# container's user (uid 10001) must be able to write it.
+PHOTOS_DIR = os.environ.get("PHOTOS_DIR", "/photos")

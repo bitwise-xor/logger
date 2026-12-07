@@ -8,7 +8,7 @@ import re
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-from . import activitypage, body as tape, bodypage, coach, coachpage, export, foodpage, gratitude, gym as gymlib, gympage, habitspage, healthpage, held, home as homelib, homepage, insightspage, labspage, mealnotes, nudges, privateline, recentpage, searchpage, settingspage, todaypage, trendspage, uiprefs, usagepage, v1_commands, webpush, webquestions, weekpage
+from . import activitypage, body as tape, bodypage, coach, coachpage, export, foodpage, gratitude, gym as gymlib, gympage, habitspage, healthpage, held, home as homelib, homepage, insightspage, labspage, mealnotes, mealphotos, nudges, privateline, recentpage, searchpage, settingspage, todaypage, trendspage, uiprefs, usagepage, v1_commands, webpush, webquestions, weekpage
 from .db import connect
 from .rules import BERLIN
 from .webentry import readable
@@ -307,6 +307,7 @@ def day(asked: Optional[date] = None) -> dict:
         grat = {"count": gratitude.count(cur, the_day), "goal": gratitude.goal(cur)}
         happened = _happened(cur, [r["ref"] for r in d["review"]])
         last = _last_values(cur, the_day)
+        pics = mealphotos.shown(cur, the_day)
     by_ref = {r["ref"]: r for r in values}
     rows = [(eaten.get(f["id"], (None, False)), _food_row(f, eaten)) for f in d["foods"]]
     rows += [((r["at"], r["time_known"]), _value_row(r)) for r in values]
@@ -327,7 +328,9 @@ def day(asked: Optional[date] = None) -> dict:
         "needs": {"questions": [question(q) for q in d["questions"]], "not_read": [_not_read(r) for r in d["held"]],
                   "review": [_review(r, happened) for r in d["review"]], "checkin": ci, "body_due": body_due(d["body_due"])},
         "energy": {"totals": tot, "targets": tgt,
-                   "meals": [{"meal": r["meal"], "label": r["meal_label"], "nutrients": _macros(r)} for r in d["food"] if r["meal"] is not None]},
+                   # a meal's photos (07.12.2026, mealphotos.py), in the order they were added; the drinks (meal 0) never have one
+                   "meals": [{"meal": r["meal"], "label": r["meal_label"], "nutrients": _macros(r), "photos": photos(pics.get(r["meal"]) if r["meal"] else None)}
+                             for r in d["food"] if r["meal"] is not None]},
         "water": {"ml": num(water.get("drunk")) or 0, "target_ml": num(water.get("target")), "glass_ml": todaypage.WATER_GLASS},
         "chips": {"again": [{"food_id": a["id"], "name": a["name"], "amount": num(a["amount"]), "unit": a["basis"]} for a in d["again"]],
                   "usual": _usual(d)},
@@ -349,6 +352,21 @@ def day(asked: Optional[date] = None) -> dict:
     }
 
 
+# ---- meal photos (07.12.2026, mealphotos.py) --------------------------------------------------------------------
+
+def photo(r: dict) -> dict:
+    """A meal photo as the door shows it (never its file names): its size, when it was taken (null when the phone did not say),
+    whether the full photo is still kept, the day it is deleted (kept_until; the preview stays) or the day it was (removed_on)."""
+    full = r["file"] is not None
+    return {"id": r["id"], "taken_at": iso(r["taken_at"]), "width": r["width"], "height": r["height"],
+            "bytes": r["bytes"] if full else None, "full": full, "kept_until": iso(mealphotos.kept_until(r["day"])),
+            "removed_on": iso(r["full_removed_at"].astimezone(BERLIN).date()) if r["full_removed_at"] else None}
+
+
+def photos(rows) -> list:
+    return [photo(r) for r in rows or []]
+
+
 # ---- the Food page's day ---------------------------------------------------------------------------------
 
 def food_day(asked: Optional[date] = None) -> dict:
@@ -363,6 +381,7 @@ def food_day(asked: Optional[date] = None) -> dict:
         total = next((r for r in sums if r["meal"] is None), None)
         tgt = targets(cur, the_day, total)
         notes, day_note = mealnotes.shown(cur, the_day)
+        pics = mealphotos.shown(cur, the_day)
         entries = _entries(cur, the_day, the_day)
         target_row = _target_row(cur, the_day)
     by_id = {e["id"]: e for e in entries}
@@ -373,7 +392,7 @@ def food_day(asked: Optional[date] = None) -> dict:
     def meal(r):
         es = by_meal.get(r["meal"], [])
         return {"meal": r["meal"], "label": r["meal_label"], "nutrients": _macros(r), "note": notes.get(r["meal"]) if r["meal"] else None,
-                "values": _sums(es, all_known=False), "unknown": _unknown(es)}
+                "photos": photos(pics.get(r["meal"]) if r["meal"] else None), "values": _sums(es, all_known=False), "unknown": _unknown(es)}
 
     return {"day": iso(the_day), "today": iso(today), "past": the_day < today,
             # `values` (web 73): the entry's every value as eaten, null where it has none; Today's rows (_food_row) stay as they are
@@ -383,6 +402,8 @@ def food_day(asked: Optional[date] = None) -> dict:
             "totals": _macros(total), "targets": tgt,
             # a meal note whose meals are all gone: shown as a note on the day (null when there is none, or the day has meals)
             "day_note": day_note,
+            # meal photos whose meals are all gone (07.12.2026): shown as photos on the day
+            "day_photos": photos(pics.get(None)),
             "lines": nutrient_lines(entries, target_row)}
 
 
