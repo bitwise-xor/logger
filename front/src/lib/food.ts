@@ -6,6 +6,7 @@
 import { mealLabel, newestFirst, type Nutrients, type RowBlock, type Targets } from './day.js';
 import { hm, n, pct } from './format.js';
 import type { NutrientKey, NutrientLine, Values } from './nutrients.js';
+import type { MealPhoto } from './photos.js';
 
 // ---- the door's shapes -------------------------------------------------------------------------------------------------------
 
@@ -35,6 +36,8 @@ export interface FoodDayMeal {
   nutrients: Nutrients;
   /** The meal's one-line note (21.11.2026), or null (the drinks never have one). */
   note: string | null;
+  /** The meal's photos (07.12.2026, src/lib/photos.ts), in the order they were added; none on the drinks. */
+  photos?: MealPhoto[];
   /** The known values added up. */
   values: Values;
   /** Entries without a value, per line. */
@@ -51,6 +54,8 @@ export interface FoodDay {
   targets: Targets;
   /** A meal note whose meals are all gone: shown as a note on the day; else null. */
   day_note: string | null;
+  /** Meal photos whose meals are all gone (07.12.2026): shown as photos on the day. */
+  day_photos?: MealPhoto[];
   /** Web 73: the day's ten lines, exactly as the Nutrients tab has them for this one day (the budget: each line's target). */
   lines: NutrientLine[];
 }
@@ -140,6 +145,8 @@ export interface FoodBlock {
   total: string;
   /** The meal's note (21.11.2026), or null; the drinks have none. */
   note: string | null;
+  /** The meal's photos (07.12.2026); the drinks have none. */
+  photos: MealPhoto[];
   /** Web 73: the meal's every value added up, and how many entries have none (the door's meal; none when it is missing). */
   values: Values | null;
   unknown: Record<NutrientKey, number> | null;
@@ -182,6 +189,7 @@ export function foodBlocks(fd: FoodDay): FoodBlock[] {
       label: mealLabel(b.meal!, meal?.label),
       total: meal ? `${n(meal.nutrients.kcal)} kcal` : '',
       note: meal?.note ?? null,
+      photos: b.meal ? (meal?.photos ?? []) : [],
       values: meal?.values ?? null,
       unknown: meal?.unknown ?? null,
       lines: b.rows.map(foodLine),

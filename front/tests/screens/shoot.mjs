@@ -69,6 +69,9 @@
 // door off; `SHOOT_ONLY=words` runs these checks.
 // 20.11.2026: the hub's frame (checkCompact says what): Today framed by a stand-in hub with ?compact=1, without the places, a tap, a link
 // and a reload staying compact, and Settings and the sign-in refused in a frame; the preview needs HUB_ORIGIN=http://localhost:3999.
+// 07.12.2026, meal photos (checkMealPhotos says what; src/lib/photos.ts): a photo added to a meal from its camera button, made ready on
+// the phone (3000 px, a 400 px preview, no EXIF and no location), shown small on the folded meal and in the open meal's strip, full screen
+// with Share, Save and Delete (asked first), and "Add photo" on the Food day; `SHOOT_ONLY=photos` runs these checks.
 // 04.12.2026: Today's phone layout (checkTodayLayout says what; src/lib/todaylayout.ts): Health one line once the morning is in, and
 // first in the morning with its empty values as fields (the stand-in's POST /standin/morning), the last value faded, blood pressure's
 // cursor moving on; on phones and tablets Your day folded by meal and Gym, Home, Coach and Gratitude as tiles; a tap on the lit tab
@@ -1597,6 +1600,121 @@ async function tinyImage(page, colour) {
     return k.toDataURL('image/png');
   }, colour);
   return { name: `label-${colour.slice(1)}.png`, mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1], 'base64') };
+}
+
+/**
+ * A meal photo as a phone's camera makes one (07.12.2026): a JPEG of 4000 × 3000 made in the browser, with an EXIF block put in
+ * front holding the time it was taken and a made-up location (the canvas on the phone must drop it).
+ */
+async function cameraPhoto(page) {
+  const url = await page.evaluate(() => {
+    const k = document.createElement('canvas');
+    [k.width, k.height] = [4000, 3000];
+    const g = k.getContext('2d');
+    g.fillStyle = '#3a3326';
+    g.fillRect(0, 0, 4000, 3000);
+    g.fillStyle = '#c9a66b';
+    g.beginPath();
+    g.arc(2000, 1500, 1000, 0, 7);
+    g.fill();
+    return k.toDataURL('image/jpeg', 0.6);
+  });
+  const jpeg = Buffer.from(url.split(',')[1], 'base64');
+  // TIFF, big-endian: IFD0 with the EXIF pointer and a GPS text in ImageDescription; the EXIF IFD with DateTimeOriginal
+  const u16 = (v) => [v >> 8, v & 255];
+  const u32 = (v) => [v >>> 24, (v >> 16) & 255, (v >> 8) & 255, v & 255];
+  const gps = [...Buffer.from('GPSLatitude 52.5200 N GPSLongitude 13.4050 E\0')];
+  const ifd0 = 8, exif = ifd0 + 2 + 2 * 12 + 4, when = exif + 2 + 12 + 4, desc = when + 20;
+  const tiff = [0x4d, 0x4d, ...u16(42), ...u32(ifd0), ...u16(2), ...u16(0x010e), ...u16(2), ...u32(gps.length), ...u32(desc),
+    ...u16(0x8769), ...u16(4), ...u32(1), ...u32(exif), ...u32(0), ...u16(1), ...u16(0x9003), ...u16(2), ...u32(20), ...u32(when), ...u32(0),
+    ...Buffer.from('2026:11:16 12:31:00\0'), ...gps];
+  const app1 = Buffer.from([...Buffer.from('Exif\0\0'), ...tiff]);
+  const head = Buffer.from([0xff, 0xe1, ...u16(app1.length + 2)]);
+  return { name: 'IMG_0001.jpg', mimeType: 'image/jpeg', buffer: Buffer.concat([jpeg.subarray(0, 2), head, app1, jpeg.subarray(2)]) };
+}
+
+/** A JPEG's width and height (its frame header). */
+function jpegSize(b) {
+  let i = 2;
+  while (i + 9 < b.length && b[i] === 0xff) {
+    const m = b[i + 1];
+    if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return null;
+}
+
+/**
+ * Meal photos (07.12.2026, web 44): on Today a meal without a photo has the camera button (its folded line on phones, "Add photo"
+ * under its foods on the PC); a photo taken goes to the meal at once, made ready on the phone: at most 3000 px, its EXIF (the time it
+ * was taken read first, the location never sent) gone; the folded line shows it small and "· 1 photo", the open meal a strip with
+ * Add and "1 of 4"; a tap opens it full screen with its size and "kept until", Share, Save and Delete, and Delete asks first. The Food
+ * day has "Add photo" on its meals but the drinks.
+ */
+async function checkMealPhotos(page, name, theme) {
+  await standinPost('/standin/reset');
+  await page.goto(`${base}/`);
+  await page.locator('[data-kcal-left]').waitFor();
+  const phone = name !== 'pc';
+  const first = page.locator('[data-meal-fold]').first();
+  const key = phone ? await first.getAttribute('data-meal-fold') : null;
+  const add = phone ? page.locator(`[data-meal-line="${key}"] [data-photo-add] input`) : page.locator('[data-photo-add] input').first();
+  assert.equal(await page.locator('[data-photo-add]').count() > 0, true, 'a camera button on the meals');
+  if (phone) assert.ok(await page.locator(`[data-meal-line="${key}"] [data-photo-add]`).isVisible(), 'phone: the camera on a folded meal');
+  if (phone) assert.ok((await page.locator(`[data-meal-line="${key}"] [data-photo-add]`).boundingBox()).height >= 44, 'phone: a 44 px camera button');
+  await add.setInputFiles(await cameraPhoto(page));
+  const strip = page.locator('[data-meal-photos]').filter({ has: page.locator('[data-photo]') }).first();
+  if (phone) {
+    await page.locator(`[data-meal-fold="${key}"] [data-meal-thumb]`).waitFor();
+    assert.match(await text(page.locator(`[data-meal-fold="${key}"]`)), / · 1 photo /, 'phone: the folded line counts the photo');
+    if (name === 'phone') await page.screenshot({ path: `${out}/meal-photo-folded-${name}-${theme}.png` });
+    await page.locator(`[data-meal-fold="${key}"]`).click();
+  }
+  await strip.locator('[data-photo]').waitFor();
+  assert.equal(await text(strip.locator('[data-photo-count]')), '1 of 4', 'the strip counts the photos');
+  assert.ok(await strip.locator('[data-photo-add]').isVisible(), 'the strip has Add while there are fewer than 4');
+  if (name === 'phone') await page.screenshot({ path: `${out}/meal-photo-strip-${name}-${theme}.png` });
+
+  // what reached the door: no EXIF, no location, at most 3000 px, the time it was taken read from the EXIF first
+  const got = await page.request.get(`${base}/food/photo?id=1`);
+  assert.equal(got.status(), 200);
+  assert.equal(got.headers()['content-type'], 'image/jpeg');
+  const bytes = await got.body();
+  assert.ok(!bytes.includes('GPS') && !bytes.includes('Exif'), 'the location and the EXIF never left the phone');
+  const [w, h] = jpegSize(bytes);
+  assert.deepEqual([w, h], [3000, 2250], 'the photo is 3000 px on its longest side');
+  const small = await page.request.get(`${base}/food/photo?id=1&size=preview`);
+  assert.deepEqual(jpegSize(await small.body()), [400, 300], 'the preview is 400 px');
+  const day = await (await page.request.get(`${base}/food/photo?id=99`)).status();
+  assert.equal(day, 404, 'a photo that is not there');
+
+  // full screen
+  await strip.locator('[data-photo]').click();
+  const viewer = page.locator('dialog[data-photo-viewer][open]');
+  await viewer.locator('[data-photo-full]').waitFor();
+  assert.match(await text(viewer.locator('[data-photo-meta]')), /^3000 × 2250 · \d+ KB · kept until \d\d\.\d\d\.\d{4}, then a small preview stays$/, 'size and keep');
+  assert.match(await text(viewer), /16\.11\. · \d\d:31/, 'the time it was taken, from the EXIF');
+  assert.match(await viewer.locator('[data-photo-save]').getAttribute('href'), /^\/food\/photo\?id=1&save=1$/);
+  for (const b of ['[data-photo-share]', '[data-photo-save]', '[data-photo-delete]']) assert.ok(await viewer.locator(b).isVisible(), b);
+  if (name === 'phone') await page.screenshot({ path: `${out}/meal-photo-full-${name}-${theme}.png` });
+  await viewer.locator('[data-photo-delete]').click();
+  await viewer.locator('[data-photo-delete-yes]').waitFor();
+  assert.match(await text(viewer), /Delete this photo\? It cannot be brought back\./, 'Delete asks first');
+  await viewer.getByRole('button', { name: 'Cancel' }).click();
+  assert.ok(await viewer.locator('[data-photo-delete]').isVisible(), 'Cancel keeps it');
+  await viewer.locator('[data-photo-delete]').click();
+  await viewer.locator('[data-photo-delete-yes]').click();
+  await page.locator('dialog[data-photo-viewer][open]').waitFor({ state: 'detached' });
+  await page.locator('[data-meal-photos] [data-photo]').first().waitFor({ state: 'detached' });
+  assert.equal(await page.locator('[data-meal-photos] [data-photo]').count(), 0, 'the photo is gone');
+  assert.equal((await page.request.get(`${base}/food/photo?id=1`)).status(), 404, 'and so is its file');
+  await checkWidth(page, 'today with meal photos');
+
+  // the Food day: "Add photo" on the meals, not on the drinks
+  await page.goto(`${base}/food`);
+  await page.locator('[data-meal-label]').first().waitFor();
+  assert.ok((await page.locator('[data-meal-label] [data-photo-add]').count()) >= 1, 'food day: Add photo on a meal');
+  assert.equal(await page.locator('#meal-0 [data-photo-add]').count(), 0, 'food day: none on the drinks');
 }
 
 /** Deploy 90: the scan sheet, "Look it up" on a question, the microphone. */
@@ -4153,8 +4271,13 @@ async function checkTrends(page, name, theme) {
   await week('this=working');
   const slow = await page.context().newPage();
   await slow.clock.install();
+  // the card is drawn on the server: wait for the page's first status poll (it is live and its 5 minutes have started) before the
+  // clock jumps, or the poll may start after the jump and never reach its 5 minutes (as on the Coach card below; 07.12.2026: the
+  // full run, slower with the meal photo checks, met this on the tablet and the PC)
+  const polled = slow.waitForRequest((r) => r.url().includes('/coach/status'));
   await slow.goto(`${base}/trends?p=this`);
   await slow.locator('[data-card="review"] [data-review-wait]').waitFor();
+  await polled;
   await slow.clock.fastForward('05:01');
   await slow.locator('[data-review-slow]').waitFor();
   assert.equal(await text(slow.locator('[data-review-slow]')), 'Taking longer than usual: look again in a few minutes. Look again');
@@ -7456,6 +7579,10 @@ for (const theme of ['dark', 'light']) {
     if (only('foodspace')) {
       await checkFoodSpace(page, name, theme);
       console.log(`food space: tabs, date field, meal notes, nutrients, notes ${name} ${theme}: checks passed`);
+    }
+    if (only('photos')) {
+      await checkMealPhotos(page, name, theme);
+      console.log(`meal photos: camera, strip, full screen, no location, delete ${name} ${theme}: checks passed`);
     }
     if (only('usual')) {
       await checkUsual(page, name, theme);

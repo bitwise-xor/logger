@@ -1,6 +1,9 @@
 <script lang="ts">
   import EveryValue from '#lib/components/food/EveryValue.svelte';
   import FoodEditor from '#lib/components/food/FoodEditor.svelte';
+  import MealPhotos from '#lib/components/food/MealPhotos.svelte';
+  import PhotoAdd from '#lib/components/food/PhotoAdd.svelte';
+  import { canAdd } from '#lib/photos.js';
   import { foodBlocks, type FoodDay } from '#lib/food.js';
   import { n } from '#lib/format.js';
   import { getFoodPage } from '#lib/foodday.svelte.js';
@@ -29,6 +32,9 @@
   const noteBtn =
     'inline-flex min-h-11 cursor-pointer items-center gap-1 border-0 bg-transparent px-1 text-[13px] font-medium tracking-normal text-muted normal-case hover:text-text desktop:min-h-8';
   const btn = 'min-h-11 cursor-pointer rounded-lg px-4 font-medium disabled:opacity-60 desktop:min-h-9';
+  // Meal photos (07.12.2026, the mockup "Meal photos"): a meal's photos under its line and note, "Add photo" on the line while it has
+  // none; an older day's photos are small previews with a line saying when the full photo was removed. What went wrong, per meal.
+  let problems = $state<Record<number, string | null>>({});
 </script>
 
 {#snippet pencil()}
@@ -128,6 +134,13 @@
     </div>
     {#if food.noting === 0}{@render noteForm(0, day.day_note)}{/if}
   {/if}
+  {#if day.day_photos?.length}
+    <!-- Meal photos whose meals are all gone (07.12.2026): photos on the day; they can be looked at and deleted. -->
+    <div class="flex flex-col gap-1 px-0.5 desktop:px-3.5 desktop:py-2" data-day-photos>
+      <span class="flex min-h-11 items-center text-xs font-medium tracking-[0.06em] text-muted uppercase desktop:min-h-8">Photos on this day</span>
+      <MealPhotos photos={day.day_photos} day={day.day} today={day.today} meal={0} label="This day" bind:problem={problems[0]} />
+    </div>
+  {/if}
   {#each blocks as b (b.key)}
     {@const naming = food.naming === b.meal}
     {@const noting = food.noting === b.meal}
@@ -142,6 +155,9 @@
         <button type="button" class={noteBtn} aria-expanded={noting} onclick={() => food.noteMeal(b.meal, b.note)} data-note-open={b.meal}
           >{@render pencil()}Add note</button
         >
+      {/if}
+      {#if b.meal !== 0 && !b.photos.length && canAdd(b.photos, day.day, day.today)}
+        <PhotoAdd day={day.day} meal={b.meal} label={b.label} kind="line" bind:problem={problems[b.meal]} />
       {/if}
       {#if b.meal !== 0}
         <button
@@ -165,6 +181,13 @@
       >
     {/if}
     {#if noting}{@render noteForm(b.meal, b.note)}{/if}
+    {#if b.meal !== 0 && b.photos.length}
+      <div class="px-0.5 pb-1 desktop:px-3.5 desktop:py-2">
+        <MealPhotos photos={b.photos} day={day.day} today={day.today} meal={b.meal} label={b.label} foods={b.lines.map((l) => `${l.name} ${l.amount}`).join(' · ')} bind:problem={problems[b.meal]} />
+      </div>
+    {:else if problems[b.meal]}
+      <p role="alert" class="m-0 rounded-lg bg-amber-bg px-2.5 py-2 text-[13px] text-amber desktop:mx-3.5" data-photo-problem>{problems[b.meal]}</p>
+    {/if}
     {#if naming}
       <form
         method="POST"

@@ -166,7 +166,8 @@
       "protein": 18,
       "fat": 9,
       "carbs": 66
-     }
+     },
+     "photos": []
     },
     {
      "meal": 2,
@@ -176,7 +177,8 @@
       "protein": 36.7,
       "fat": 28.7,
       "carbs": 136.4
-     }
+     },
+     "photos": []
     },
     {
      "meal": 0,
@@ -186,7 +188,8 @@
       "protein": 2.5,
       "fat": 2.5,
       "carbs": 3.8
-     }
+     },
+     "photos": []
     }
    ]
   },

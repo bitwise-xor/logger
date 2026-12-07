@@ -37,7 +37,8 @@ The front end reads these as plain messages (since deploy 85, `front/src/lib/pro
   (once a day the end moves to 30 days from now); the front end can renew its own cookie from this header.
 - Errors: `{"v": 1, "error": "<code>", "message": "<plain text>"}`. Codes: `not_found` 404, `signed_out` 401,
   `wrong_credentials` 401, `too_many_tries` 429, `bad_request` 400, `too_large` 413 (body over 64 KB), `no_entry` 404,
-  `wrong_code` 403 (21.11.2026: the export with private entries without the right authenticator code), `server_error` 500. Only `POST /food/label` takes a larger body (up to three photos, see below).
+  `wrong_code` 403 (21.11.2026: the export with private entries without the right authenticator code), `server_error` 500. Only `POST /food/label` takes a larger body (up to three photos, see below), and `POST /food/photo` (a meal
+  photo and its preview, see Meal photos below).
 - Request bodies are a JSON object. Values: numbers, ISO 8601 times in Europe/Berlin with the offset (`2026-01-31T08:05:00+01:00`),
   dates as `yyyy-mm-dd`, durations in minutes. Display strings are the front end's job.
 
@@ -71,7 +72,8 @@ Day = {
     checkin:   null | {day, mood, energy, scale: {mood: [5 words], energy: [5 words]}},
     body_due:  null | {last, days}                      // (91) "Body measurements due": the last session (yyyy-mm-dd) and how many days ago
   },
-  energy:  {totals: {kcal, protein, fat, carbs}, targets: {…same, null if none}, meals: [{meal, label, nutrients}]},
+  energy:  {totals: {kcal, protein, fat, carbs}, targets: {…same, null if none}, meals: [{meal, label, nutrients, photos: [Photo]}]},
+                                                        // photos (07.12.2026): the meal's photos, see Meal photos; [] for the drinks
   water:   {ml, target_ml, glass_ml},
   chips:   {again: [{food_id, name, amount, unit}],
             usual: [{meal_id, name, nutrients, items: [{item_id, food, amount, unit, nutrients}]}]},
@@ -137,8 +139,8 @@ Undo         = null | {token, head, expires_at}         // the session's Undo, t
 ### `GET /api/v1/food/day?day=` → `{"food_day": FoodDay, "undo": Undo}`
 
 ```
-FoodDay = {day, today, past, rows: [Row (food) + note + values], meals: [{meal, label, nutrients, note, values, unknown}], totals, targets,
-           day_note, lines: [Line]}
+FoodDay = {day, today, past, rows: [Row (food) + note + values], meals: [{meal, label, nutrients, note, values, unknown, photos}], totals,
+           targets, day_note, day_photos, lines: [Line]}
 ```
 
 Built on `foodpage._day_rows`. `meals[].note` (21.11.2026): the meal's one-line note (below, `POST /food/mealnote`), null when it has
@@ -158,6 +160,29 @@ kept with a time, `at` (the time of the meal's first entry when it was saved), a
 to `at` (drinks left out; a tie goes to the earlier entry). So a meal renumbered by an earlier entry added later keeps its note; when
 two meals merge, the newest note is shown (and the next save on that meal deletes the other); when a meal's entries are deleted, its
 note moves to the meal nearest in time (where that meal's own newer note wins); with no food entry left it is the day's note.
+
+**Meal photos** (07.12.2026, web 44, migration 040, `core/app/mealphotos.py`). A photo on a meal is a memory aid (what the plate
+looked like when the amount was a guess). It is kept with a time `at` exactly like a meal note above, so it follows its meal when
+meals are renumbered or merged. `meals[].photos` (also on `GET /day`'s `energy.meals`) is that meal's photos in the order they were added, at
+most 4 (two meals that merge keep all of theirs; nothing more is added then); `day_photos` the photos whose meals are all gone (they can be looked at and deleted; nothing is added to them). [] when none.
+
+```
+Photo = {id, taken_at,          // when the phone took it (ISO with offset), null when it did not say
+         width, height,         // of the full photo, in pixels (at most 3000 on the longest side)
+         bytes,                 // the full photo's size; null once it is removed
+         full,                  // true while the full photo is kept
+         kept_until,            // yyyy-mm-dd: the day + 90 days, when the full photo is deleted (the preview stays)
+         removed_on}            // yyyy-mm-dd the full photo was deleted, else null
+```
+
+Where the files are: the folder `PHOTOS_DIR` (`/photos` in the core container, `./photos` next to compose.yaml, owned by the core's
+user 10001, mode 700), each under a random name (`<32 random characters>.jpg`), the full photo and a small preview (about 400 px).
+The table keeps only the names; the door never shows them. The page makes the photo again in the browser before sending it (at most
+3000 px, JPEG quality 0.88, plus the 400 px preview), which leaves out the phone's EXIF block (place, camera); the core also cuts
+every EXIF, XMP, IPTC and comment block out of both files before saving, so no place ever reaches the disk. The time the photo was
+taken goes as a field instead. The nightly clean-up (`maintenance.cleanup`, the key `full_meal_photos`) deletes the full photo
+of a day 90 days old or older and keeps the preview and the row. Nothing about photos goes to the MCP connector, the Google Sheet
+or the AI; the export does not carry them (step 1). Not in the backups yet.
 
 ### `GET /api/v1/food/nutrients?day=&days=1|7|30` → `{"food_nutrients": Nutrients}` (21.11.2026)
 
@@ -1222,6 +1247,24 @@ the number of photos, never the photo or the values).
 
 The page should make its photos smaller before sending (a few hundred KB each is plenty for a label): the AI service takes a
 limited request size, and three photos of 8 MB would be too much for it (not tested against the live service).
+
+## Meal photos: `POST /api/v1/food/photo`, `GET /api/v1/food/photo`, `POST /api/v1/food/photo/delete` (07.12.2026, web 44)
+
+- **Add** `POST /food/photo`, `multipart/form-data`: the fields `day` (yyyy-mm-dd), `meal` (1, 2, …), `taken_at` (ISO 8601 with
+  its offset, or empty), the file `photo` (the full photo, JPEG, at most 8 MB and 3000 px on its longest side) and the file
+  `preview` (JPEG, at most 256 KB and 600 px). The body may be up to 8 MB + 256 KB + 64 KB.
+  Answer: `{"outcome": "changed", "head": "Photo added.", "photo": Photo}`, or `{"outcome": "rejected", "reason"}`: "That day
+  has not started yet.", "A photo is kept for 90 days, and this day is older than that.", "That meal is not there any more.",
+  "A meal has at most 4 photos. Delete one to add another.". Refusals (HTTP errors, nothing kept): 400 `bad_request` for a
+  field or file missing or not right, "A meal photo must be a JPEG.", "The photo could not be read.", "The photo is too large: at
+  most 3000 pixels on its longest side.", "The preview is too large."; 413 `too_large` "The photo is too large: at most 8 MB.".
+  No Undo (Delete is the way back), no key.
+- **Read** `GET /food/photo?id=&size=full|preview`: the JPEG itself (`Content-Type: image/jpeg`, `Content-Disposition: inline;
+  filename="meal-<day>-<id>.jpg"`, `-small` for the preview), signed-in only like every read. 404 `no_photo` "That photo is not
+  there any more."; 404 `photo_removed` "The full photo was removed 90 days after its day; the small preview stays." (the preview
+  still answers). The front's `/food/photo` adds `save=1` (a download) and lets the browser keep it for a week.
+- **Delete** `POST /food/photo/delete` `{"id"}`: the photo, its preview and its row, for good. `changed` "Photo deleted.", or
+  `rejected` "That photo is not there any more.".
 
 ## Saves (`POST`)
 

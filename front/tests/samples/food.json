@@ -266,7 +266,8 @@
       "fibre": 0,
       "salt": 0,
       "caffeine_mg": 0
-     }
+     },
+     "photos": []
     },
     {
      "meal": 2,
@@ -302,7 +303,8 @@
       "fibre": 0,
       "salt": 1,
       "caffeine_mg": 0
-     }
+     },
+     "photos": []
     },
     {
      "meal": 0,
@@ -338,7 +340,8 @@
       "fibre": 0,
       "salt": 0,
       "caffeine_mg": 0
-     }
+     },
+     "photos": []
     }
    ],
    "totals": {
@@ -477,7 +480,8 @@
      "unknown_foods": 0,
      "target": null
     }
-   ]
+   ],
+   "day_photos": []
   },
   "undo": null
  },
@@ -588,7 +592,8 @@
       "fibre": 0,
       "salt": 0,
       "caffeine_mg": 0
-     }
+     },
+     "photos": []
     }
    ],
    "totals": {
@@ -727,7 +732,8 @@
      "unknown_foods": 0,
      "target": null
     }
-   ]
+   ],
+   "day_photos": []
   },
   "undo": null
  },

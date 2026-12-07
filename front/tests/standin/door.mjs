@@ -43,6 +43,9 @@
 // The charts stay the sample's (the stand-in draws nothing new).
 // Deploy 117: GET /foods/suggest (the catalogue below with made-up words, amounts, counts and times, and three more foods; POST
 // /standin/suggest-off makes it fail), POST /usual with the box's items (only those, at their amounts) and time, and /again's time.
+// 07.12.2026, meal photos (web 44): POST /food/photo (multipart: day, meal, taken_at, photo, preview; checked as the door checks
+// them, at most 4 a meal, today's meals only), GET /food/photo?id=&size= (the bytes as sent) and POST /food/photo/delete, kept in
+// memory; Today's and the Food day's meals carry them (photos), as the core's reads do.
 // Usage: node tests/standin/door.mjs [port]  (FRONT_TOKEN from the environment). POST /standin/reset starts the day again,
 // POST /standin/drop-sessions signs every session out (for the re-send after a sign-in), POST /standin/ai-down and
 // /standin/ai-up make /log hold its lines or read them again.
@@ -175,7 +178,8 @@ function reset() {
   state = { day: read('day.json').day, usual: usualStart(), undo: null, before: null, keys: new Map(), lines: new Map(), aiDown: false,
     scanned: new Map([[SCAN.barcode.code, SCAN.barcode.food]]), labelFail: false,
     hv: healthStart(), sessions: sessionsStart(), hab: habitsStart(), dayKeys: new Set(), slow: 0, locked: new Set(), gym: gymStart(), watchNone: false, gymEmpty: false, home: homeStart(), week: weekStart(), coach: coachState(), fail: new Set(), cat: catStart(), words: wordsStart(), wordsUndated: false, labs: labsStart(), recentNone: false, usageEmpty: false, settings: settingsStart(),
-    mealNotes: new Map(FOOD.food_day.food_day.meals.filter((m) => m.note).map((m) => [m.meal, m.note])), notesEmpty: false };
+    mealNotes: new Map(FOOD.food_day.food_day.meals.filter((m) => m.note).map((m) => [m.meal, m.note])), notesEmpty: false,
+    photos: [], photoIds: 0 };
   state.day.needs.body_due = structuredClone(HEALTH.day_body_due);
   // the notes of the food sample's rows (the same invented day), kept on the rows so an Undo puts them back too
   const notes = new Map(FOOD.food_day.food_day.rows.map((r) => [r.ref, r.note]));
@@ -217,10 +221,69 @@ function foodDay(asked) {
       unit: r.unit, portion_text: r.portion_text, nutrients: r.nutrients, food_id: r.food_id, note: r.note ?? null, values: rowValues(r) }));
   const meals = d.energy.meals.map((m) => {
     const vs = rows.filter((r) => r.meal === m.meal).map((r) => r.values);
-    return { ...m, note: m.meal ? (state.mealNotes.get(m.meal) ?? null) : null, values: sums(vs), unknown: unknownOf(vs) };
+    return { ...m, note: m.meal ? (state.mealNotes.get(m.meal) ?? null) : null, photos: photosOf(m.meal), values: sums(vs), unknown: unknownOf(vs) };
   });
   return { day: d.day, today: d.day, past: false, rows, meals, totals: d.energy.totals, targets: d.energy.targets, day_note: null,
-    lines: nutrientLines(rows) };
+    day_photos: [], lines: nutrientLines(rows) };
+}
+
+// ---- meal photos (07.12.2026): kept in memory for today's meals, as mealphotos.py keeps them ----------------------------------
+
+const photoOut = (p) => ({ id: p.id, taken_at: p.taken_at, width: p.width, height: p.height, bytes: p.full.length, full: true,
+  kept_until: p.kept_until, removed_on: null });
+/** A meal's photos of today, in the order they were added; none on the drinks. */
+const photosOf = (meal) => (meal ? state.photos.filter((p) => p.meal === meal).map(photoOut) : []);
+/** Today's day (GET /day) with its meals' photos. */
+function withPhotos(d) {
+  if (d.day !== state.day.day) return d;
+  return { ...d, energy: { ...d.energy, meals: d.energy.meals.map((m) => ({ ...m, photos: photosOf(m.meal) })) } };
+}
+
+/** A JPEG's width and height from its frame header; null when it is not one. */
+function jpegSize(b) {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 9 < b.length && b[i] === 0xff) {
+    const m = b[i + 1];
+    const len = b.readUInt16BE(i + 2);
+    if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
+    if (m === 0xda) return null;
+    i += 2 + len;
+  }
+  return null;
+}
+
+/** POST /food/photo, with the door's checks and mealphotos.add's words: [status, body]. */
+async function photoAdd(buf, type) {
+  let form;
+  try {
+    form = await new Response(buf, { headers: { 'content-type': type } }).formData();
+  } catch {
+    return [400, { error: 'bad_request', message: 'Send one photo and its preview, in the fields photo and preview.' }];
+  }
+  const files = {};
+  for (const name of ['photo', 'preview']) {
+    const got = form.getAll(name).filter((p) => typeof p !== 'string');
+    if (got.length !== 1) return [400, { error: 'bad_request', message: `Send one ${name} file.` }];
+    if (got[0].type !== 'image/jpeg') return [400, { error: 'bad_request', message: 'A meal photo must be a JPEG.' }];
+    files[name] = Buffer.from(await got[0].arrayBuffer());
+  }
+  if (files.photo.length > 8 * 1024 * 1024) return [413, { error: 'too_large', message: 'The photo is too large: at most 8 MB.' }];
+  const size = jpegSize(files.photo);
+  if (!size || !jpegSize(files.preview)) return [400, { error: 'bad_request', message: 'The photo could not be read.' }];
+  if (Math.max(size.width, size.height) > 3000) return [400, { error: 'bad_request', message: 'The photo is too large: at most 3000 pixels on its longest side.' }];
+  const day = String(form.get('day') ?? '');
+  const meal = Number(form.get('meal'));
+  if (day !== state.day.day || !state.day.energy.meals.some((m) => m.meal === meal && meal > 0)) {
+    return [200, { outcome: 'rejected', reason: 'That meal is not there any more.' }];
+  }
+  if (state.photos.filter((p) => p.meal === meal).length >= 4) return [200, { outcome: 'rejected', reason: 'A meal has at most 4 photos. Delete one to add another.' }];
+  const kept = new Date(`${day}T12:00:00Z`);
+  kept.setUTCDate(kept.getUTCDate() + 90);
+  const p = { id: ++state.photoIds, meal, taken_at: String(form.get('taken_at') ?? '') || null, ...size, full: files.photo, preview: files.preview,
+    kept_until: kept.toISOString().slice(0, 10) };
+  state.photos.push(p);
+  return [200, { outcome: 'changed', head: 'Photo added.', photo: photoOut(p) }];
 }
 
 // ---- every value (web 73), as the core's reads._sums, _unknown and nutrient_lines ----------------------------------------------
@@ -3526,7 +3589,7 @@ createServer(async (req, res) => {
     return send(res, 200, { signed_in: true, sid: '00000000-0000-0000-0000-000000000000', expires_at: ends() }, signedIn);
   }
   if (req.url.startsWith('/api/v1/day') && req.method === 'GET') {
-    return send(res, 200, { day: dayAsked(new URL(req.url, 'http://x').searchParams.get('day')), undo: undo() }, signedIn);
+    return send(res, 200, { day: withPhotos(dayAsked(new URL(req.url, 'http://x').searchParams.get('day'))), undo: undo() }, signedIn);
   }
   const url = new URL(req.url, 'http://standin');
   // deploy 103: POST /standin/trends?fail=food,health,body,gym,insights makes those reads answer 500 (a section's problem on Trends' Charts
@@ -3577,6 +3640,25 @@ createServer(async (req, res) => {
     if (url.pathname.endsWith('/barcode')) return send(res, 200, { code, food: state.scanned.get(code) ?? null }, signedIn);
     const { v: _v, ...off } = code === SCAN.barcode_none.code ? SCAN.off_none : SCAN.off;
     return send(res, 200, off, signedIn);
+  }
+  if (url.pathname === '/api/v1/food/photo' && req.method === 'POST') {
+    if (!multipart) return send(res, 400, { error: 'bad_request', message: 'Send the photo as multipart/form-data, in the fields photo and preview.' }, signedIn);
+    const [status, out] = await photoAdd(buf, req.headers['content-type']);
+    return send(res, status, out, signedIn);
+  }
+  if (url.pathname === '/api/v1/food/photo' && req.method === 'GET') {
+    const p = state.photos.find((x) => String(x.id) === url.searchParams.get('id'));
+    if (!p) return send(res, 404, { error: 'no_photo', message: 'That photo is not there any more.' }, signedIn);
+    const small = url.searchParams.get('size') === 'preview';
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', ...signedIn,
+      'Content-Disposition': `inline; filename="meal-${state.day.day}-${p.id}${small ? '-small' : ''}.jpg"` });
+    return res.end(small ? p.preview : p.full);
+  }
+  if (url.pathname === '/api/v1/food/photo/delete' && req.method === 'POST') {
+    const at = state.photos.findIndex((x) => x.id === body.id);
+    if (at < 0) return send(res, 200, { outcome: 'rejected', reason: 'That photo is not there any more.' }, signedIn);
+    state.photos.splice(at, 1);
+    return send(res, 200, { outcome: 'changed', head: 'Photo deleted.' }, signedIn);
   }
   if (url.pathname === '/api/v1/food/label' && req.method === 'POST') {
     if (!multipart) return send(res, 400, { error: 'bad_request', message: 'Send the photos as multipart/form-data, in the field photo.' }, signedIn);

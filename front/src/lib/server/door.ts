@@ -155,11 +155,17 @@ export interface DoorFile {
 }
 
 /**
- * A POST answered with a file, not JSON (only POST /export, docs/API.md): the same token, session, timeout and errors as `call`
- * (an error is the door's JSON); a JSON answer where a file was asked for is `unreadable`.
+ * A call answered with a file, not JSON (POST /export's ZIP; since 07.12.2026 GET /food/photo's JPEG, docs/API.md): the same token,
+ * session, timeout and errors as `call` (an error is the door's JSON); a JSON answer where a file was asked for is `unreadable`.
  */
-export async function callFile(config: DoorConfig, path: string, options: CallOptions = {}): Promise<DoorFile> {
-  const response = await send(config, 'POST', path, options, 'application/zip, application/json');
+export async function callFile(
+  config: DoorConfig,
+  path: string,
+  options: CallOptions = {},
+  method: 'GET' | 'POST' = 'POST',
+  accept = 'application/zip, application/json',
+): Promise<DoorFile> {
+  const response = await send(config, method, path, options, accept);
   if (!response.ok) throw await errorOf(response);
   const contentType = response.headers.get('Content-Type');
   if (!contentType || /json/i.test(contentType)) throw new DoorError(response.status, 'unreadable', 'The logger answered in a way this page cannot read.');
@@ -186,6 +192,9 @@ export function makeDoor(config: DoorConfig) {
     /** A POST answered with a file (deploy 111: the export's ZIP, made in up to a minute). */
     postFile: (path: string, session: string | null, body: Record<string, unknown>, timeoutMs = 60_000) =>
       callFile(config, path, { session, body, timeoutMs }),
+    /** A GET answered with a file (07.12.2026: a meal photo, GET /food/photo). */
+    getFile: (path: string, session: string | null, query: CallOptions['query'], accept: string) =>
+      callFile(config, path, { session, query }, 'GET', accept),
   };
 }
 
