@@ -499,6 +499,12 @@ Browser -> Caddy (`logger.`, home network and tailnet only; never in the Cloudfl
   `src/routes/(app)/[...rest]` (the session is checked first, then the 404 in the layout; never framed by the hub). `handleError` in
   `hooks.server.ts` logs the kind of error and the route id only (`src/lib/server/errors.ts`), never words, values or addresses.
   `SHOOT_ONLY=errors` runs these checks.
+- **Meal photos** (07.12.2026, web 44, step 1; the door: docs/API.md, "Meal photos"): `src/lib/photos.ts` (sizes, words, the
+  EXIF time), `src/lib/camera.ts` `mealPhoto` (the photo made again in the browser: 3000 px, JPEG 0.88, and a 400 px preview, so the
+  phone's EXIF with the place never leaves it; a photo the browser cannot open is not sent), `components/food/PhotoAdd.svelte`,
+  `MealPhotos.svelte` (the strip on Today and the Food day) and `PhotoViewer.svelte` (full screen: Share, Save, Delete asked first),
+  and `src/routes/(app)/food/photo/+server.ts` (add, read, delete; only `image/jpeg` goes back, kept by the browser a week). The
+  stand-in keeps photos in memory; `SHOOT_ONLY=photos` runs these checks (a made-up 4000 x 3000 camera photo with a place in it).
 - `src/lib/tokens/`: the hub's tokens, copied (`SOURCE.md` says from where and when).
 - `src/env.ts`: the settings (`DOOR_URL`, `FRONT_TOKEN`, `APP_URL`); `ORIGIN` and the memory cap are in `compose.yaml`.
 

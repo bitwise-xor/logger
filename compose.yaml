@@ -43,6 +43,11 @@ services:
       WATCH_TOKEN: ${WATCH_TOKEN:-}  # the iPhone app's token for /watch/health (watch.py); typed by the owner into .env
       HUB_TOKEN: ${HUB_TOKEN:-}  # the hub's token for the MCP endpoint (auth.hub_access), 32 characters or more; empty = off
       FRONT_TOKEN: ${FRONT_TOKEN:-}  # the new front end's token for the JSON door /api/v1 (api.py), 32 characters or more; empty = the door is off
+      PHOTOS_DIR: /photos  # the meal photos (07.12.2026, mealphotos.py)
+    # Meal photos (07.12.2026): the files, outside the database so the dumps stay small. The folder is made once on the VPS, owned by
+    # the container's user (uid 10001), before the first deploy with photos (docs/API.md, "Meal photos").
+    volumes:
+      - ./photos:/photos
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
       interval: 30s

@@ -12,6 +12,7 @@ import type { HomeCard, HomePick, Now } from './home.js';
 import type { Edit, History, Zones } from './homeparts.js';
 import type { Usual } from './usual.js';
 import type { Card, CoachRead } from './coach.js';
+import type { MealPhoto } from './photos.js';
 
 // ---- the door's shapes (docs/API.md; front/tests/samples/day.json is a real answer) ----------------------------------------
 
@@ -153,7 +154,8 @@ export interface Day {
     /** "Body measurements due" (deploy 91/92): the last session and how many days ago; null when not due (or after "Not today"). */
     body_due?: BodyDue | null;
   };
-  energy: { totals: Nutrients; targets: Targets; meals: { meal: number; label: string; nutrients: Nutrients }[] };
+  /** The day's energy; since 07.12.2026 each meal also has its photos (src/lib/photos.ts), in the order they were added. */
+  energy: { totals: Nutrients; targets: Targets; meals: { meal: number; label: string; nutrients: Nutrients; photos?: MealPhoto[] }[] };
   water: { ml: number; target_ml: number | null; glass_ml: number };
   chips: {
     again: { food_id: number; name: string; amount: number; unit: string }[];
@@ -296,10 +298,14 @@ export interface Line {
 
 export interface Block {
   key: string;
+  /** The meal's number (0: the drinks); null for "Other". */
+  meal: number | null;
   label: string;
   /** The meal's totals in the four columns ("P 37", "F 29", "C 136", "575 kcal"); null for "Other". */
   cols: Cols | null;
   lines: Line[];
+  /** The meal's photos (07.12.2026); none for the drinks and "Other". */
+  photos: MealPhoto[];
 }
 
 /** "P 24 · F 3 · C 60 g": protein, fat and carbs in whole grams, as app. rounds them. */
@@ -409,9 +415,11 @@ export function timeline(d: Day): Block[] {
     const meal = b.meal === null ? undefined : meals.get(b.meal);
     return {
       key: b.key,
+      meal: b.meal,
       label: b.meal === null ? 'Other' : mealLabel(b.meal, meal?.label),
       cols: meal ? mealCols(meal.nutrients) : null,
       lines: b.rows.map((r) => (r.kind === 'food' ? foodLine(r) : valueLine(r))),
+      photos: b.meal ? (meal?.photos ?? []) : [],
     };
   });
 }
