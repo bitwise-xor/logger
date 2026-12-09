@@ -16,13 +16,21 @@ import { dayOf, plain } from './format.js';
 
 // ---- 1. Health first -----------------------------------------------------------------------------------------------------------
 
-/** The rows of the morning: Woke up and the values typed after it (Bed and the evening's blood pressure are for later). */
+/** The rows of the morning: Woke up and the values typed after it (the evening's blood pressure is for later). */
 export const MORNING_ROWS: readonly HealthItem['row'][] = ['wake', 'weight', 'sugar', 'bp_morning'];
 /** How long after the wake-up the Health card may stand first. */
 export const MORNING_HOURS = 6;
 
 /** The morning rows the card shows (Settings > Today page may hide some), in its order. */
 export const morningRows = (d: Pick<Day, 'health'>) => d.health.filter((h) => MORNING_ROWS.includes(h.row));
+
+/**
+ * The rows the morning card shows as rows to tap, in the card's order (09.12.2026): Bed and Woke up always, logged or not, and the
+ * morning values once they have one (the empty ones are its fields). Bed is "night before", the sleep that ended with this wake-up,
+ * so it belongs to the morning; it is often typed then. It counts neither in "1 of 4" nor for done.
+ */
+export const morningTapRows = (d: Pick<Day, 'health'>) =>
+  d.health.filter((h) => h.row === 'bed' || h.row === 'wake' || (MORNING_ROWS.includes(h.row) && h.ref)).map((h) => h.row);
 
 /**
  * Whether the Health card stands first: today only, while a morning row has no value, until MORNING_HOURS after the wake-up (with

@@ -463,10 +463,11 @@ async function checkTodayLayout(page, name, theme) {
   assert.ok(await page.evaluate(() => window.__noReload === true), 'the lit tab: read again in place');
   assert.equal(page.url(), `${base}/`, 'the lit tab: still Today');
 
-  // the morning card (idea 1): "Good morning", the count, Woke up as a row, the empty values as fields
+  // the morning card (idea 1): "Good morning", the count, Bed (the night before, 09.12.2026) and Woke up as rows, the empty values
+  // as fields
   assert.equal(await text(card.locator('[data-health-link]')), 'Good morning · Health ›', 'the morning card\'s heading');
   assert.equal(await text(card.locator('[data-health-count]')), '1 of 4', 'the morning count');
-  assert.deepEqual(await card.locator('[data-health]').evaluateAll((els) => els.map((e) => e.getAttribute('data-health'))), ['wake'], 'the morning: Woke up as a row');
+  assert.deepEqual(await card.locator('[data-health]').evaluateAll((els) => els.map((e) => e.getAttribute('data-health'))), ['bed', 'wake'], 'the morning: Bed and Woke up as rows');
   const form = card.locator('[data-health-morning]');
   assert.deepEqual(await form.locator('input').evaluateAll((els) => els.map((e) => e.getAttribute('name'))), ['weight', 'sugar', 'bp_morning_1', 'bp_morning_2'], 'the empty values as fields');
   if (phone) {

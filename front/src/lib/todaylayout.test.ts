@@ -12,6 +12,7 @@ import {
   lineForDay,
   mealOpen,
   morningCount,
+  morningTapRows,
   upperDone,
 } from './todaylayout.js';
 
@@ -68,6 +69,15 @@ describe('1. the Health card first in the morning', () => {
     shown[2] = item('weight', 'm1', 82.4);
     expect(healthFirst(day(shown))).toBe(false);
     expect(healthFirst(day([item('bed', null), item('bp_evening', null)]))).toBe(false);
+  });
+  it('shows Bed (the night before) and Woke up as rows to tap, logged or not, and the morning values once typed (09.12.2026)', () => {
+    expect(morningTapRows(day(morning()))).toEqual(['bed', 'wake']);
+    const some = morning();
+    some[0] = item('bed', null);
+    some[2] = item('weight', 'm1', 82.4, null, 'kg');
+    expect(morningTapRows(day(some))).toEqual(['bed', 'wake', 'weight']);
+    expect(morningTapRows(day(morning().filter((h) => h.row !== 'bed')))).toEqual(['wake']);
+    expect(morningCount(day(some))).toBe('2 of 4');
   });
 });
 

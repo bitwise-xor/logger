@@ -2,7 +2,7 @@
   import { clockStart, healthLines, type ClockStart, type Day, type HealthItem } from '#lib/day.js';
   import { hm, plain } from '#lib/format.js';
   import { getToday } from '#lib/today.svelte.js';
-  import { healthDone, healthFirst, healthSummary, lastHint, morningCount, morningRows, upperDone } from '#lib/todaylayout.js';
+  import { healthDone, healthFirst, healthSummary, lastHint, morningCount, morningRows, morningTapRows, upperDone } from '#lib/todaylayout.js';
   import type { FieldValues } from '#lib/saver.js';
 
   let { day }: { day: Day } = $props();
@@ -21,10 +21,11 @@
   const first = $derived(healthFirst(day));
   let whole = $state(false);
   const small = $derived(!first && !whole && healthDone(day));
-  /** The morning card: Woke up and the values with one, as rows to tap; the empty values as fields. */
+  /** The morning card: Bed, Woke up and the values with one, as rows to tap; the empty values as fields. */
   const morning = $derived(morningRows(day));
   const empty = $derived(morning.filter((h) => !h.ref && h.row !== 'wake'));
-  const shownRows = $derived(first ? lines.filter((l) => morning.some((h) => h.row === l.row && (h.ref || h.row === 'wake'))) : lines);
+  const tapRows = $derived(morningTapRows(day));
+  const shownRows = $derived(first ? lines.filter((l) => tapRows.includes(l.row)) : lines);
 
   function toggle(h: HealthItem) {
     if (open === h.row) {
